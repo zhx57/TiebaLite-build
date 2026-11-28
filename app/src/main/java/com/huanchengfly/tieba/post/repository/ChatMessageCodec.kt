@@ -74,7 +74,7 @@ object ChatMessageCodec {
             msgKey = incoming.msgKey.ifBlank { old.msgKey },
             msgId = if (keepSent) old.msgId else incoming.msgId,
             displayTime = old.displayTime,
-            images = (new.images + old.images).distinct(),
+            images = new.images.ifEmpty { old.images },
             localPhotoUri = old.localPhotoUri ?: new.localPhotoUri,
             cloudMeme = new.cloudMeme ?: old.cloudMeme,
             text = new.text.ifBlank { old.text },
@@ -102,7 +102,7 @@ object ChatMessageCodec {
         val new = if (old.sendState == SendState.SENT && incoming.sendState != SendState.SENT) old else incoming
         return new.copy(
             localId = old.localId, msgKey = incoming.msgKey.ifBlank { old.msgKey },
-            images = (new.images + old.images).distinct(),
+            images = new.images.ifEmpty { old.images },
             localPhotoUri = old.localPhotoUri ?: new.localPhotoUri,
             cloudMeme = new.cloudMeme ?: old.cloudMeme,
             content = new.content.ifBlank { old.content },
@@ -110,6 +110,7 @@ object ChatMessageCodec {
             peerPortrait = new.peerPortrait.ifBlank { old.peerPortrait },
             senderUid = new.senderUid.takeIf { it > 0 } ?: old.senderUid,
             conversationUid = new.conversationUid.takeIf { it > 0 } ?: old.conversationUid,
+            msgTime = if (old.deliveryConfirmed && !new.deliveryConfirmed) old.msgTime else new.msgTime,
             deliveryConfirmed = old.deliveryConfirmed || new.deliveryConfirmed,
             transmissionStarted = if (new.sendState == SendState.SENDING && old.sendState != SendState.SENDING) {
                 new.transmissionStarted

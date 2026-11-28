@@ -136,8 +136,9 @@ class ChatHistoryPersistenceTest {
                 val table = entity.getString("tableName")
                 fun sql(value: String) = value.replace("\${TABLE_NAME}", table)
                 sqlite.execSQL(sql(entity.getString("createSql")))
-                val indices = entity.getJSONArray("indices")
-                for (i in 0 until indices.length()) {
+                // Room 导出的无索引实体不写 indices 字段。
+                val indices = entity.optJSONArray("indices")
+                if (indices != null) for (i in 0 until indices.length()) {
                     sqlite.execSQL(sql(indices.getJSONObject(i).getString("createSql")))
                 }
             }

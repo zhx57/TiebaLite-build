@@ -145,7 +145,8 @@ data class ChatRoomMessage(
     /** 本地图片 URI；服务端消息为空。 */
     val localPhotoUri: String? = null,
     val knownServerIdsAtSend: Set<Long> = emptySet(),
-    val transmissionStarted: Boolean = true,
+    /** 仅在真正开始传输后置 true；默认值必须与私信模型一致，避免普通失败被当成结果未确认。 */
+    val transmissionStarted: Boolean = false,
     /** 是否是本地插入的占位消息；服务端返回的消息恒为 false。 */
     val isLocal: Boolean = false,
     val mentions: List<ChatMention> = emptyList(),
