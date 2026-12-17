@@ -9,35 +9,35 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.CircularProgressIndicator
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
+import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import android.content.Intent
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.huanchengfly.tieba.post.R
-import com.huanchengfly.tieba.post.services.NotifyJobService
-import com.huanchengfly.tieba.post.arch.collectPartialAsState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.huanchengfly.tieba.post.arch.pageViewModel
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.page.LocalNavigator
 import com.huanchengfly.tieba.post.ui.page.destinations.PrivateChatPageDestination
 import com.huanchengfly.tieba.post.ui.widgets.compose.Avatar
 import com.huanchengfly.tieba.post.ui.widgets.compose.Container
-import com.huanchengfly.tieba.post.ui.widgets.compose.LazyLoad
+import com.huanchengfly.tieba.post.ui.widgets.compose.LocalShouldLoad
 import com.huanchengfly.tieba.post.ui.widgets.compose.MyLazyColumn
+import com.huanchengfly.tieba.post.ui.widgets.compose.PullToRefreshLayout
 import com.huanchengfly.tieba.post.ui.widgets.compose.Sizes
 import com.huanchengfly.tieba.post.ui.widgets.compose.debounceClickable
 import com.huanchengfly.tieba.post.utils.AccountUtil
@@ -53,102 +53,119 @@ import kotlinx.coroutines.delay
 fun PrivateChatListPage(
     viewModel: PrivateChatListViewModel = pageViewModel(),
 ) {
-    val cookie = remember { AccountUtil.getCookie().orEmpty() }
-    val context = LocalContext.current
     val navigator = LocalNavigator.current
-    val sessions by viewModel.uiState.collectPartialAsState(
-        prop1 = PrivateChatListUiState::sessions,
-        initial = persistentListOf(),
-    )
+    val state by viewModel.uiState.collectAsState()
+    val accountUid = AccountUtil.LocalAccount.current?.uid?.toLongOrNull() ?: 0L
+    val sessions = if (state.accountUid == accountUid) state.sessions else persistentListOf()
+    var query by rememberSaveable(accountUid) { mutableStateOf("") }
+    val results = sessions.filter { it.peerName.contains(query.trim(), true) || it.lastMessage.contains(query.trim(), true) }
+    val isLoading = state.accountUid == accountUid && state.isLoading
+    val error = state.error.takeIf { state.accountUid == accountUid }
     val lazyListState = rememberLazyListState()
-    var query by rememberSaveable { mutableStateOf("") }
-    val results = remember(query, sessions) {
-        sessions.filter {
-            it.peerName.contains(query.trim(), true) || it.lastMessage.contains(query.trim(), true)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val shouldLoad = LocalShouldLoad.current
+
+    LaunchedEffect(accountUid) {
+        viewModel.send(PrivateChatListUiIntent.AccountChanged(accountUid))
+    }
+    LaunchedEffect(lifecycleOwner, shouldLoad, accountUid) {
+        if (!shouldLoad) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                viewModel.send(PrivateChatListUiIntent.Load)
+                delay(5_000L)
+            }
         }
     }
 
-    LaunchedEffect(Unit) {
-        context.sendBroadcast(
-            Intent(NotifyJobService.ACTION_CLEAR_PRIVATE)
-                .setPackage(context.packageName),
-        )
-    }
-
-    LazyLoad(loaded = viewModel.initialized) {
-        viewModel.bindPushNotify(cookie)
-        viewModel.send(PrivateChatListUiIntent.Load(cookie))
-        viewModel.initialized = true
-    }
-
-    // 页面存活期间定时静默刷新会话列表，收到新私信时也会即时刷新
-    LaunchedEffect(cookie) {
-        while (true) {
-            delay(5_000)
-            viewModel.send(PrivateChatListUiIntent.Poll(cookie))
-        }
-    }
-
-    MyLazyColumn(
-        contentPadding = PaddingValues(vertical = 4.dp),
-        state = lazyListState,
+    PullToRefreshLayout(
+        refreshing = isLoading,
+        onRefresh = { viewModel.send(PrivateChatListUiIntent.Load) },
     ) {
-        item(key = "private-search") {
-            ConversationSearch(query, "搜索联系人或最近一条消息", results.size) { query = it }
-        }
-        items(items = results, key = { it.peerUid }) { session ->
-            Container {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .debounceClickable(onClick = {
-                            navigator.navigate(
-                                PrivateChatPageDestination(
-                                    peerUid = session.peerUid,
-                                    peerName = session.peerName,
-                                    peerPortrait = session.peerPortrait,
-                                )
-                            )
-                        })
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Avatar(
-                        data = StringUtil.getAvatarUrl(session.peerPortrait),
-                        size = Sizes.Medium,
-                        contentDescription = null,
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+        MyLazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(vertical = 4.dp),
+            state = lazyListState,
+        ) {
+            if (isLoading) {
+                item(key = "loading") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        horizontalArrangement = Arrangement.Center,
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator()
+                    }
+                }
+            }
+            if (error != null || (sessions.isEmpty() && !isLoading)) {
+                item(key = "status") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(error ?: "暂无私信", color = ExtendedTheme.colors.textSecondary)
+                        TextButton(onClick = { viewModel.send(PrivateChatListUiIntent.Load) }) {
+                            Text(if (error != null) "重试" else "刷新")
+                        }
+                    }
+                }
+            }
+            item(key = "private-search") {
+                ConversationSearch(query, "搜索联系人或最近一条消息", results.size) { query = it }
+            }
+            items(items = results, key = { it.peerUid }) { session ->
+                Container {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .debounceClickable(onClick = {
+                                navigator.navigate(
+                                    PrivateChatPageDestination(
+                                        peerUid = session.peerUid,
+                                        peerName = session.peerName,
+                                        peerPortrait = session.peerPortrait,
+                                    )
+                                )
+                            })
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Avatar(
+                            data = StringUtil.getAvatarUrl(session.peerPortrait),
+                            size = Sizes.Medium,
+                            contentDescription = null,
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
                             Text(
-                                text = session.peerName.ifBlank { session.peerUid.toString() },
-                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                text = session.peerName,
                                 style = MaterialTheme.typography.subtitle1,
-                                fontWeight = FontWeight.SemiBold,
                                 color = ExtendedTheme.colors.text,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (session.lastTime > 0) {
-                                Text(
-                                    text = DateTimeUtils.getRelativeTimeString(context, session.lastTime),
-                                    style = MaterialTheme.typography.caption,
-                                    color = ExtendedTheme.colors.textSecondary,
-                                    fontSize = 11.sp,
-                                )
-                            }
+                            Text(
+                                text = session.lastMessage,
+                                style = MaterialTheme.typography.caption,
+                                color = ExtendedTheme.colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
-                        Text(
-                            text = session.lastMessage,
-                            style = MaterialTheme.typography.body2,
-                            color = ExtendedTheme.colors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (session.lastTime > 0) {
+                            Text(
+                                text = DateTimeUtils.getRelativeTimeString(
+                                    LocalContext.current,
+                                    session.lastTime
+                                ),
+                                style = MaterialTheme.typography.caption,
+                                color = ExtendedTheme.colors.textSecondary,
+                                fontSize = 11.sp,
+                            )
+                        }
                     }
                 }
             }

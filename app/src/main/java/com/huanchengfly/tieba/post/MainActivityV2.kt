@@ -70,7 +70,6 @@ import androidx.compose.material.navigation.ModalBottomSheetLayout
 import androidx.compose.material.navigation.bottomSheet
 import androidx.compose.material.navigation.rememberBottomSheetNavigator
 import com.stoyanvuchev.systemuibarstweaker.SystemUIBarsTweaker
-import com.huanchengfly.tieba.post.api.chat.ws.ChatWebSocketClient
 import com.huanchengfly.tieba.post.api.retrofit.exception.getErrorMessage
 import com.huanchengfly.tieba.post.arch.BaseComposeActivity
 import com.huanchengfly.tieba.post.arch.GlobalEvent
@@ -125,8 +124,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -171,9 +168,7 @@ class MainActivityV2 : BaseComposeActivity() {
 
     private val notificationCountFlow: MutableSharedFlow<Int> =
         MutableSharedFlow(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    private var foregroundChatSocket: ChatWebSocketClient? = null
     private var foregroundChatJob: Job? = null
-    private var foregroundPrivateCount = 0
     private var regularNotificationCount = 0
 
     private val pickMediasLauncher =
@@ -324,7 +319,7 @@ class MainActivityV2 : BaseComposeActivity() {
                 ),
                 ContextCompat.RECEIVER_NOT_EXPORTED
             )
-            startForegroundChatSocket()
+            startForegroundPrivatePolling()
             startService(Intent(this, NotifyJobService::class.java))
             val builder = JobInfo.Builder(
                 JobServiceUtil.getJobId(this),
@@ -342,34 +337,24 @@ class MainActivityV2 : BaseComposeActivity() {
         runCatching { unregisterReceiver(newMessageReceiver) }
         foregroundChatJob?.cancel()
         foregroundChatJob = null
-        foregroundChatSocket?.close()
-        foregroundChatSocket = null
         super.onStop()
     }
 
-    private fun startForegroundChatSocket() {
+    private fun startForegroundPrivatePolling() {
         if (!AccountUtil.isLoggedIn() || foregroundChatJob != null) return
         foregroundChatJob = lifecycleScope.launch(Dispatchers.IO) {
             while (isActive && AccountUtil.isLoggedIn()) {
-                val socket = ChatWebSocketClient()
-                val pushes = Channel<Unit>(Channel.CONFLATED)
                 val cookie = AccountUtil.getCookie().orEmpty()
-                foregroundChatSocket = socket
-                socket.onPushNotify = { pushes.trySend(Unit) }
                 try {
-                    socket.connect(cookie)
+                    // 私信通知直接通过 HTTP 轮询，不依赖旧长连接。
                     while (isActive && cookie == AccountUtil.getCookie().orEmpty()) {
-                        NotifyJobService.consumePrivateMessages(this@MainActivityV2, socket)
-                        withTimeoutOrNull(5_000L) { pushes.receive() }
+                        NotifyJobService.consumePrivateMessages(this@MainActivityV2)
+                        delay(5_000L)
                     }
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    android.util.Log.w("ForegroundChat", "私信连接中断，稍后重连", error)
-                } finally {
-                    socket.onPushNotify = null
-                    socket.close()
-                    pushes.close()
+                    android.util.Log.w("ForegroundChat", "私信检查中断，稍后重试", error)
                 }
                 delay(5_000L)
             }
@@ -626,7 +611,6 @@ class MainActivityV2 : BaseComposeActivity() {
         @SuppressLint("RestrictedApi")
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == NotifyJobService.ACTION_CLEAR_PRIVATE) {
-                foregroundPrivateCount = 0
                 notificationCountFlow.tryEmit(regularNotificationCount)
                 (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
                     .cancel(NotifyJobService.ID_PRIVATE)
@@ -636,11 +620,13 @@ class MainActivityV2 : BaseComposeActivity() {
                 val channel = intent.getStringExtra("channel")
                 val count = intent.getIntExtra("count", 0)
                 if (channel == NotifyJobService.CHANNEL_PRIVATE) {
-                    foregroundPrivateCount += count
-                    notificationCountFlow.tryEmit(regularNotificationCount + foregroundPrivateCount)
+                    if (intent.getLongExtra("account_uid", 0L) !=
+                        (AccountUtil.getUid()?.toLongOrNull() ?: 0L)
+                    ) return
+                    // 聊天未读由本地会话表提供，不再加到贴吧通知角标。
                 } else if (channel == NotifyJobService.CHANNEL_TOTAL) {
                     regularNotificationCount = count
-                    notificationCountFlow.tryEmit(regularNotificationCount + foregroundPrivateCount)
+                    notificationCountFlow.tryEmit(regularNotificationCount)
                 }
             }
         }

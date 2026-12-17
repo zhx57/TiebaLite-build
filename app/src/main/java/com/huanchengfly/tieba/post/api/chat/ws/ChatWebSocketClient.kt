@@ -2,6 +2,8 @@ package com.huanchengfly.tieba.post.api.chat.ws
 
 import com.huanchengfly.tieba.post.App
 import com.huanchengfly.tieba.post.api.models.chat.ChatCloudMeme
+import com.huanchengfly.tieba.post.api.models.chat.ChatMessageKind
+import com.huanchengfly.tieba.post.api.models.chat.ChatMessageSemantics
 import com.huanchengfly.tieba.post.api.models.chat.SendState
 import com.huanchengfly.tieba.post.api.models.protos.chat.CommitPersonalMsgReqIdl
 import com.huanchengfly.tieba.post.api.models.protos.chat.CommitPersonalMsgResIdl
@@ -18,7 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okio.ByteString.Companion.toByteString
 import org.json.JSONArray
 import org.json.JSONObject
@@ -47,6 +49,8 @@ class ChatWebSocketClient {
     private val reqIdGen = AtomicInteger((System.currentTimeMillis() / 1000).toInt())
 
     private val connectMutex = Mutex()
+    private val privateFetchMutex = Mutex()
+    private var connectedCookie: String? = null
 
     @Volatile
     private var webSocket: RawWebSocket? = null
@@ -55,12 +59,17 @@ class ChatWebSocketClient {
     private val pending = ConcurrentHashMap<Int, CompletableDeferred<ByteArray>>()
 
     /**
-     * 收到服务端推送（新私信）时的回调。
+     * 收到服务端推送（新私信）时的监听器。
      *
-     * 推送帧只带 groupId / msgId，不包含消息体，收到后需要主动拉一次增量。
+     * 连接在进程内共享，主界面常驻循环与私信页面会同时订阅，
+     * 因此这里保存一组监听器，返回的函数用于取消订阅。
      */
-    @Volatile
-    var onPushNotify: ((groupId: Long) -> Unit)? = null
+    private val pushListeners = java.util.concurrent.CopyOnWriteArrayList<(Long) -> Unit>()
+
+    fun addPushNotifyListener(listener: (groupId: Long) -> Unit): () -> Unit {
+        pushListeners.add(listener)
+        return { pushListeners.remove(listener) }
+    }
 
     /** 消息组游标：groupId -> lastMsgId。 */
     private val groupMsgIds = ConcurrentHashMap<Long, Long>()
@@ -81,8 +90,12 @@ class ChatWebSocketClient {
      */
     suspend fun connect(cookie: String) = withContext(Dispatchers.IO) {
         connectMutex.withLock {
-            if (connected) return@withLock
+            if (connected && connectedCookie == cookie) return@withLock
             close()
+            selfUid = 0L
+            privateGroupId = 0L
+            privateFetchedMsgId = 0L
+            groupMsgIds.clear()
             // 使用原始 Socket 实现的 WebSocket：
             // 贴吧服务端要求 Sec-WebSocket-Extensions 为 im_version=2.3 且不支持
             // permessage-deflate，OkHttp 无法满足这两点，会在握手后被服务端断开。
@@ -111,6 +124,7 @@ class ChatWebSocketClient {
             try {
                 socket.connect()
                 handshake()
+                connectedCookie = cookie
                 connected = true
             } catch (e: Throwable) {
                 if (webSocket === socket) {
@@ -181,7 +195,10 @@ class ChatWebSocketClient {
      * @param fromStart 为 true 时游标置 0，用于首次进入拉取历史；
      *                  握手返回的 lastMsgId 已是最新一条，直接用它只会拉到空列表。
      */
-    suspend fun fetchPrivateMessages(fromStart: Boolean = false): List<ChatWsMessage> {
+    suspend fun fetchPrivateMessages(fromStart: Boolean = false): List<ChatWsMessage> =
+        privateFetchMutex.withLock { fetchPrivateMessagesUnlocked(fromStart) }
+
+    private suspend fun fetchPrivateMessagesUnlocked(fromStart: Boolean): List<ChatWsMessage> {
         if (privateGroupId == 0L) return emptyList()
         val lastMsgId = if (fromStart) 0L else (groupMsgIds[privateGroupId] ?: 0L)
         val result = fetchPrivateMessages(privateGroupId, lastMsgId)
@@ -195,7 +212,10 @@ class ChatWebSocketClient {
      * 只请求一次 lastMsgId=0 拿到的是很久以前的消息，会话列表里看不到最近联系人。
      * 这里逐批推进游标，最多 [maxPages] 批，兼顾完整性与耗时。
      */
-    suspend fun fetchPrivateHistory(maxPages: Int = 10): List<ChatWsMessage> {
+    suspend fun fetchPrivateHistory(maxPages: Int = 10): List<ChatWsMessage> =
+        privateFetchMutex.withLock { fetchPrivateHistoryUnlocked(maxPages) }
+
+    private suspend fun fetchPrivateHistoryUnlocked(maxPages: Int): List<ChatWsMessage> {
         if (privateGroupId == 0L) return emptyList()
         val target = groupMsgIds[privateGroupId] ?: 0L
         val merged = LinkedHashMap<Long, ChatWsMessage>()
@@ -223,11 +243,11 @@ class ChatWebSocketClient {
      * 与 [fetchPrivateMessages] 不同，这里不回退历史，只返回 [cursor] 之后的新消息；
      * cursor 为 0 时调用方应先通过 [privateLastMsgId] 取当前最新游标建基线。
      */
-    suspend fun fetchPrivateMessagesSince(cursor: Long): List<ChatWsMessage> {
-        if (privateGroupId == 0L) return emptyList()
-        privateFetchedMsgId = cursor
-        return fetchPrivateMessages(privateGroupId, cursor)
-    }
+    suspend fun fetchPrivateMessagesSince(cursor: Long): List<ChatWsMessage> =
+        privateFetchMutex.withLock {
+            if (privateGroupId == 0L) return@withLock emptyList()
+            fetchPrivateMessages(privateGroupId, cursor)
+        }
 
     /** 最近一次拉取实际消费到的游标，不使用握手或推送的最新位置跳过积压。 */
     var privateFetchedMsgId: Long = 0L
@@ -265,33 +285,37 @@ class ChatWebSocketClient {
             throw IllegalStateException("fetch messages failed: $errCode ${response.error?.error_msg}")
         }
         val result = mutableListOf<ChatWsMessage>()
-        response.data_?.groupInfo.orEmpty().forEach { group ->
+        var consumedCursor = lastMsgId
+        response.data_?.groupInfo.orEmpty().filter { it.groupInfo?.groupId == groupId }.forEach { group ->
             group.msgList.orEmpty().forEach { msg ->
                 val msgId = msg.msgId ?: 0L
-                if (groupId == privateGroupId && msgId > privateFetchedMsgId) {
-                    privateFetchedMsgId = msgId
-                }
+                consumedCursor = maxOf(consumedCursor, msgId)
                 val fromUid = msg.userInfo?.userId ?: 0L
                 val msgType = msg.msgType ?: 0
                 // 已读回执不是聊天内容。
                 if (msgType == ChatWsConstants.MSG_TYPE_READED) return@forEach
                 val rawContent = msg.content.orEmpty()
+                val parsed = parsePrivateContent(rawContent, msgType)
                 result += ChatWsMessage(
                     msgId = msgId,
                     msgType = msgType,
                     peerUid = fromUid,
                     peerName = msg.userInfo?.userName.orEmpty(),
                     peerPortrait = msg.userInfo?.portrait.orEmpty(),
-                    content = normalizePrivateContent(rawContent, msgType),
-                    images = PrivateChatImageContent.parse(rawContent, msgType),
+                    content = parsed.text,
+                    images = parsed.images,
                     msgTime = (msg.createTime ?: 0) * 1000L,
                     isSelf = fromUid == selfUid,
+                    conversationUid = if (fromUid != selfUid) fromUid else 0L,
+                    senderUid = fromUid,
+                    semantics = parsed.semantics,
                 )
                 if (msgId > (groupMsgIds[groupId] ?: 0L)) {
                     groupMsgIds[groupId] = msgId
                 }
             }
         }
+        privateFetchedMsgId = consumedCursor
         return result
     }
 
@@ -301,35 +325,93 @@ class ChatWebSocketClient {
      * 服务端把部分非文本消息（撤回提示、系统提示等）也塞进 content，
      * 内容是 JSON。这里只保留可读文本，避免会话列表出现大段 JSON。
      */
-    private fun normalizePrivateContent(raw: String, msgType: Int): String {
-        if (msgType == ChatWsConstants.MSG_TYPE_PRIVATE_IMAGE) return ""
+    private data class ParsedPrivateContent(
+        val text: String,
+        val images: List<String>,
+        val semantics: ChatMessageSemantics,
+    )
+
+    private fun parsePrivateContent(raw: String, msgType: Int): ParsedPrivateContent {
         val trimmed = raw.trim()
-        if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return trimmed
-        return runCatching {
-            val node = JSONTokener(trimmed).nextValue()
-            extractPrivateText(node).ifBlank { "" }
-        }.getOrDefault("")
+        val node = if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+            runCatching { JSONTokener(trimmed).nextValue() }.getOrNull()
+        } else {
+            null
+        }
+        val images = PrivateChatImageContent.parse(raw, msgType)
+        val businessType = (node as? JSONObject)?.let {
+            sequenceOf("content_type", "type", "business_type")
+                .mapNotNull { key -> it.optString(key).toIntOrNull() }
+                .firstOrNull()
+        }
+        val kind = when {
+            msgType == ChatWsConstants.MSG_TYPE_PRIVATE_IMAGE -> ChatMessageKind.IMAGE
+            msgType == ChatWsConstants.MSG_TYPE_PRIVATE -> ChatMessageSemantics.classify(msgType, businessType)
+            else -> ChatMessageSemantics.classify(msgType, businessType)
+        }
+        val targetId = (node as? JSONObject)?.let { objectNode ->
+            sequenceOf("msgid", "msg_id", "target_id", "target_msgid", "pid", "tid")
+                .mapNotNull { key -> objectNode.optString(key).toLongOrNull() }
+                .firstOrNull()
+        }
+        val text = if (images.isNotEmpty()) "" else when {
+            node != null -> extractPrivateText(node)
+            else -> trimmed
+        }.take(4096)
+        val summary = when (kind) {
+            ChatMessageKind.IMAGE -> "图片消息"
+            ChatMessageKind.VOICE -> "语音消息"
+            ChatMessageKind.LARGE_EMOTICON -> "表情消息"
+            ChatMessageKind.UNKNOWN -> "[暂未支持的私信类型 $msgType]"
+            else -> "聊天消息"
+        }
+        return ParsedPrivateContent(
+            text = if (images.isNotEmpty()) "" else text.ifBlank { summary },
+            images = images,
+            semantics = ChatMessageSemantics(
+                kind = kind,
+                protocolSource = "private_chat",
+                transportType = msgType,
+                businessType = businessType,
+                targetId = targetId,
+                summary = text.ifBlank { summary },
+                rawPayload = ChatMessageSemantics.limitedRawPayload(raw),
+            ),
+        )
     }
 
-    private fun extractPrivateText(node: Any?): String = when (node) {
+    private fun extractPrivateText(node: Any?, depth: Int = 0): String {
+        if (depth > 8) return ""
+        return when (node) {
         null -> ""
-        is String -> node.trim()
-        is JSONObject -> listOf("text", "content", "msg", "toast")
+        is String -> {
+            val value = node.trim()
+            if (value.startsWith("{") || value.startsWith("[")) {
+                runCatching { extractPrivateText(JSONTokener(value).nextValue(), depth + 1) }.getOrDefault("")
+            } else value.take(4096)
+        }
+        is JSONObject -> listOf("text", "content", "msg", "toast", "title", "description", "desc")
             .asSequence()
-            .map { extractPrivateText(node.opt(it)) }
+            .map { extractPrivateText(node.opt(it), depth + 1) }
             .firstOrNull { it.isNotBlank() }
             .orEmpty()
         is JSONArray -> buildString {
-            for (i in 0 until node.length()) append(extractPrivateText(node.opt(i)))
+            for (i in 0 until minOf(node.length(), 64)) {
+                if (i > 0) append(" ")
+                append(extractPrivateText(node.opt(i), depth + 1))
+            }
         }
         else -> ""
+        }
     }
 
     /**
      * 发送私信。
      */
+    private val outgoingRecordId = java.util.concurrent.atomic.AtomicLong(0L)
+
     suspend fun sendMessage(toUid: Long, content: String, cloudMeme: ChatCloudMeme? = null): Long {
-        val recordId = System.currentTimeMillis()
+        val recordId = outgoingRecordId.updateAndGet { previous -> maxOf(previous + 1L, System.currentTimeMillis()) }
         val request = buildPrivateMessageRequest(toUid, content, recordId, cloudMeme)
         val payload = sendRaw(
             data = request.encode(),
@@ -406,10 +488,18 @@ class ChatWebSocketClient {
         )
         if (!socket.sendBinary(frame)) {
             pending.remove(reqId)
+            if (webSocket === socket) {
+                close()
+            }
             throw IllegalStateException("failed to send websocket frame")
         }
         return try {
-            withTimeout(15_000) { deferred.await() }
+            awaitPrivateChatResponse(deferred)
+        } catch (e: Throwable) {
+            if (e !is kotlinx.coroutines.CancellationException && webSocket === socket) {
+                close()
+            }
+            throw e
         } finally {
             pending.remove(reqId)
         }
@@ -437,7 +527,9 @@ class ChatWebSocketClient {
             val data = pusherMsg.data_ ?: return@forEach
             val groupId = data.groupId ?: 0L
             if (groupId != 0L) {
-                onPushNotify?.invoke(groupId)
+                val notifiedMsgId = data.msgId ?: 0L
+                groupMsgIds.compute(groupId) { _, current -> maxOf(current ?: 0L, notifiedMsgId) }
+                pushListeners.forEach { listener -> listener(groupId) }
             }
         }
     }
@@ -461,11 +553,17 @@ internal fun buildPrivateMessageRequest(
 }
 
 internal object PrivateChatImageContent {
+    /**
+     * 官方私聊图片同样使用 ImageMsg 的内容结构：url / thumbnail / w / h。
+     * 内容本身是图片对象数组，因此这里保留数组包裹。
+     */
     fun encode(meme: ChatCloudMeme): String = JSONArray().put(JSONObject().apply {
-        put("src", meme.sendThumbnailUrl)
-        put("big_src", meme.sendImageUrl)
-        put("type", "3")
-        put("bsize", "100,100")
+        put("url", meme.sendImageUrl)
+        put("thumbnail", meme.sendThumbnailUrl)
+        if (meme.width > 0 && meme.height > 0) {
+            put("w", meme.width)
+            put("h", meme.height)
+        }
     }).toString()
 
     fun parse(raw: String, msgType: Int): List<String> {
@@ -474,12 +572,18 @@ internal object PrivateChatImageContent {
             val array = JSONArray(raw)
             (0 until array.length()).mapNotNull { index ->
                 val item = array.optJSONObject(index) ?: return@mapNotNull null
-                (item.opt("big_src") as? String)?.takeIf { it.isNotBlank() }
-                    ?: (item.opt("src") as? String)?.takeIf { it.isNotBlank() }
+                item.optString("url").takeIf { it.isNotBlank() }
+                    ?: item.optString("big_src").takeIf { it.isNotBlank() }
             }.distinct()
         }.getOrDefault(emptyList())
     }
 }
+
+internal suspend fun awaitPrivateChatResponse(
+    response: CompletableDeferred<ByteArray>,
+    timeoutMillis: Long = 15_000L,
+): ByteArray = withTimeoutOrNull(timeoutMillis) { response.await() }
+    ?: throw java.net.SocketTimeoutException("私信请求响应超时，结果尚未确认，请先检查会话，避免重复发送")
 
 /**
  * 一条私信消息。
@@ -500,4 +604,27 @@ data class ChatWsMessage(
     val msgType: Int = 0,
     val images: List<String> = emptyList(),
     val cloudMeme: ChatCloudMeme? = null,
-)
+    val localPhotoUri: String? = null,
+    val semantics: ChatMessageSemantics = ChatMessageSemantics(),
+    /** 已确认的对端；服务端 self 消息缺少收件人时为 0。 */
+    val conversationUid: Long = 0L,
+    /** 实际发送者，与会话对端分开保存。 */
+    val senderUid: Long = 0L,
+    val deliveryConfirmed: Boolean = !isLocal && semantics.protocolSource != "local_outgoing",
+    val localId: String = "",
+    val msgKey: String = "",
+    val sendError: String? = null,
+    val transmissionStarted: Boolean = false,
+) {
+    val localPendingId: Long? get() = msgId.takeIf { isLocal && it < 0L }
+    val serverMsgId: Long? get() = msgId.takeIf { !isLocal && it > 0L }
+    val transportAccepted: Boolean get() = serverMsgId != null
+}
+
+internal fun ChatWsMessage.privateConversationUid(selfUid: Long = 0L): Long = when {
+    conversationUid > 0L && conversationUid != selfUid -> conversationUid
+    !isSelf && peerUid > 0L && peerUid != selfUid -> peerUid
+    isSelf && (isLocal || semantics.protocolSource == "local_outgoing") &&
+        peerUid > 0L && peerUid != selfUid -> peerUid
+    else -> 0L
+}

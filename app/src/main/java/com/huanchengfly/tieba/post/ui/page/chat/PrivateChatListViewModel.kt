@@ -2,15 +2,7 @@ package com.huanchengfly.tieba.post.ui.page.chat
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
-import androidx.lifecycle.viewModelScope
-import com.huanchengfly.tieba.post.api.chat.ws.PrivateChatCache
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.filterIsInstance
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
-import com.huanchengfly.tieba.post.api.chat.ws.ChatWebSocketClient
-import com.huanchengfly.tieba.post.api.chat.ws.ChatWsMessage
+import com.huanchengfly.tieba.post.api.chat.http.ImSessionApi
 import com.huanchengfly.tieba.post.arch.BaseViewModel
 import com.huanchengfly.tieba.post.arch.CommonUiEvent
 import com.huanchengfly.tieba.post.arch.PartialChange
@@ -18,6 +10,7 @@ import com.huanchengfly.tieba.post.arch.PartialChangeProducer
 import com.huanchengfly.tieba.post.arch.UiEvent
 import com.huanchengfly.tieba.post.arch.UiIntent
 import com.huanchengfly.tieba.post.arch.UiState
+import com.huanchengfly.tieba.post.utils.AccountUtil
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -25,8 +18,10 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.flatMapConcat
 import kotlinx.coroutines.flow.flow
 import javax.inject.Inject
@@ -34,20 +29,18 @@ import javax.inject.Inject
 /**
  * 私信会话列表 ViewModel。
  *
- * WebSocket 只在页面存活期间保持连接，ViewModel 销毁时断开。
+ * 会话列表严格按官方实现走 HTTP 接口 rest/3.0/im/fetch_session，
+ * 不再依赖 WebSocket 拉取会话：官方客户端的消息中心本身就是这个接口驱动的，
+ * WebSocket 只负责在线状态与推送通知。
  */
 @Stable
 @HiltViewModel
 class PrivateChatListViewModel @Inject constructor() :
     BaseViewModel<PrivateChatListUiIntent, PrivateChatListPartialChange, PrivateChatListUiState, PrivateChatListUiEvent>() {
 
-    private var socket: ChatWebSocketClient? = null
-    private var privateCursor = 0L
-
     override fun createInitialState(): PrivateChatListUiState = PrivateChatListUiState()
 
-    override fun createPartialChangeProducer(): PartialChangeProducer<PrivateChatListUiIntent, PrivateChatListPartialChange, PrivateChatListUiState> =
-        PrivateChatListPartialChangeProducer { socket }
+    override fun createPartialChangeProducer() = PrivateChatListPartialChangeProducer
 
     override fun dispatchEvent(partialChange: PrivateChatListPartialChange): UiEvent? =
         when (partialChange) {
@@ -56,141 +49,95 @@ class PrivateChatListViewModel @Inject constructor() :
             else -> null
         }
 
-    override fun onCleared() {
-        socket?.close()
-        socket = null
-        super.onCleared()
-    }
-
-    /**
-     * 复用同一个连接，避免每次刷新都重新握手。
-     */
-    private fun obtainSocket(): ChatWebSocketClient =
-        socket ?: ChatWebSocketClient().also { socket = it }
-
-    /** 页面存活期间收到服务端推送就立即刷新，轮询只作为兜底。 */
-    private var pollCookie: String = ""
-
-    fun bindPushNotify(cookie: String) {
-        pollCookie = cookie
-        obtainSocket().onPushNotify = { _ ->
-            if (pollCookie.isNotEmpty()) {
-                send(PrivateChatListUiIntent.Poll(pollCookie))
-            }
-        }
-    }
-
-    private inner class PrivateChatListPartialChangeProducer(
-        private val socketProvider: () -> ChatWebSocketClient?,
-    ) : PartialChangeProducer<PrivateChatListUiIntent, PrivateChatListPartialChange, PrivateChatListUiState> {
+    object PrivateChatListPartialChangeProducer :
+        PartialChangeProducer<PrivateChatListUiIntent, PrivateChatListPartialChange, PrivateChatListUiState> {
         @OptIn(ExperimentalCoroutinesApi::class)
         override fun toPartialChangeFlow(
             intentFlow: Flow<PrivateChatListUiIntent>,
         ): Flow<PrivateChatListPartialChange> =
             merge(
-                intentFlow.filterIsInstance<PrivateChatListUiIntent.CacheChanged>()
-                    .map {
-                        PrivateChatListPartialChange.Load.Success(
-                            PrivateChatCache.loadAll(socketProvider()?.selfUid ?: 0L).toSessions(),
-                            replace = false,
-                        )
-                    },
-                intentFlow
-                .filter {
-                    it is PrivateChatListUiIntent.Load ||
-                        it is PrivateChatListUiIntent.Poll
-                }
-                .conflate()
-                .flatMapConcat {
-                    when (it) {
-                        is PrivateChatListUiIntent.Load -> it.producePartialChange()
-                        is PrivateChatListUiIntent.Poll -> it.producePartialChange()
-                        else -> error("Unexpected private chat list intent")
-                    }
-                },
+                intentFlow.filterIsInstance<PrivateChatListUiIntent.AccountChanged>()
+                    .map { PrivateChatListPartialChange.AccountChanged(it.accountUid) },
+                intentFlow.filterIsInstance<PrivateChatListUiIntent.Load>()
+                    .conflate()
+                    .flatMapConcat { produceLoad() },
             )
 
-        /**
-         * 静默刷新会话列表，用于定时轮询与推送到达。
-         */
-        private fun PrivateChatListUiIntent.Poll.producePartialChange(): Flow<PrivateChatListPartialChange.Load> =
-            flow {
-                val client = socketProvider() ?: throw IllegalStateException("chat socket unavailable")
-                client.connect(cookie)
-                val messages = client.fetchPrivateMessagesSince(privateCursor)
-                privateCursor = maxOf(privateCursor, client.privateFetchedMsgId)
-                emit(
-                    PrivateChatListPartialChange.Load.Success(
-                        (PrivateChatCache.loadAll(client.selfUid) + messages).toSessions(),
-                        replace = false,
-                    )
-                )
-            }.catch { /* 静默失败，等下一次轮询 */ }
-
-        private fun PrivateChatListUiIntent.Load.producePartialChange(): Flow<PrivateChatListPartialChange.Load> =
-            flow {
-                emit(PrivateChatListPartialChange.Load.Start)
-                val client = socketProvider() ?: throw IllegalStateException("chat socket unavailable")
-                client.connect(cookie)
-                // 握手游标已是最新，直接增量只会拿到空列表；
-                // 从头按批拉历史，才能看到所有历史会话与最近联系人。
-                val messages = client.fetchPrivateHistory()
-                privateCursor = client.privateFetchedMsgId
-                emit(
-                    PrivateChatListPartialChange.Load.Success(
-                        (PrivateChatCache.loadAll(client.selfUid) + messages).toSessions(),
-                        replace = true,
-                    )
-                )
-            }.catch { emit(PrivateChatListPartialChange.Load.Failure(it)) }
-    }
-
-    init {
-        // 提前建好连接对象，保证 Producer 拿到的实例与 onCleared 关闭的是同一个
-        obtainSocket()
-        viewModelScope.launch {
-            PrivateChatCache.changes.collect {
-                send(PrivateChatListUiIntent.CacheChanged)
+        private fun produceLoad(): Flow<PrivateChatListPartialChange.Load> {
+            val accountUid = AccountUtil.getUid()?.toLongOrNull() ?: 0L
+            return flow {
+                emit(PrivateChatListPartialChange.Load.Start(accountUid))
+                check(accountUid > 0L) { "请先登录" }
+                val sessions = ImSessionApi.fetchSessions()
+                if ((AccountUtil.getUid()?.toLongOrNull() ?: 0L) != accountUid) return@flow
+                emit(PrivateChatListPartialChange.Load.Success(sessions.toSessionModels(), accountUid))
+            }.catch {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                if ((AccountUtil.getUid()?.toLongOrNull() ?: 0L) == accountUid) {
+                    emit(PrivateChatListPartialChange.Load.Failure(it, accountUid))
+                }
             }
         }
     }
 }
 
 sealed interface PrivateChatListUiIntent : UiIntent {
-    data object CacheChanged : PrivateChatListUiIntent
-
-    data class Load(val cookie: String) : PrivateChatListUiIntent
-
-    /** 静默刷新，用于定时轮询与推送到达。 */
-    data class Poll(val cookie: String) : PrivateChatListUiIntent
+    data object Load : PrivateChatListUiIntent
+    data class AccountChanged(val accountUid: Long) : PrivateChatListUiIntent
 }
 
 sealed interface PrivateChatListPartialChange : PartialChange<PrivateChatListUiState> {
+    data class AccountChanged(val accountUid: Long) : PrivateChatListPartialChange {
+        override fun reduce(oldState: PrivateChatListUiState): PrivateChatListUiState =
+            if (oldState.accountUid == accountUid) oldState
+            else PrivateChatListUiState(accountUid = accountUid)
+    }
+
     sealed class Load : PrivateChatListPartialChange {
         override fun reduce(oldState: PrivateChatListUiState): PrivateChatListUiState =
             when (this) {
-                is Start -> oldState.copy(isLoading = true)
-                is Success -> oldState.copy(
+                is Start -> if (oldState.accountUid != accountUid)
+                    PrivateChatListUiState(isLoading = true, accountUid = accountUid)
+                else oldState.copy(isLoading = true, error = null)
+                // 按 peerUid 合并保留较新会话；同一时间的新响应更新未读数等元数据。
+                is Success -> if (oldState.accountUid != accountUid) oldState else oldState.copy(
                     isLoading = false,
-                    sessions = if (replace) {
-                        sessions
-                    } else {
-                        mergePrivateSessions(oldState.sessions, sessions)
-                    },
+                    sessions = mergeSessions(oldState.sessions, sessions),
+                    error = null,
                 )
-                is Failure -> oldState.copy(isLoading = false)
+                is Failure -> if (oldState.accountUid != accountUid) oldState
+                else oldState.copy(isLoading = false, error = error.message ?: "加载私信失败")
             }
 
-        data object Start : Load()
+        data class Start(val accountUid: Long = 0L) : Load()
 
         data class Success(
             val sessions: ImmutableList<PrivateSession>,
-            val replace: Boolean,
+            val accountUid: Long = 0L,
         ) : Load()
 
-        data class Failure(val error: Throwable) : Load()
+        data class Failure(val error: Throwable, val accountUid: Long = 0L) : Load()
     }
 }
+
+/**
+ * 合并会话列表。
+ *
+ * 同一个 peerUid 保留 lastTime 更新的那条，并按时间倒序排列。
+ */
+private fun mergeSessions(
+    current: ImmutableList<PrivateSession>,
+    incoming: ImmutableList<PrivateSession>,
+): ImmutableList<PrivateSession> =
+    (current + incoming)
+        .groupBy { it.peerUid }
+        .map { (_, sessions) ->
+            sessions.reduce { current, incoming ->
+                if (incoming.lastTime >= current.lastTime) incoming else current
+            }
+        }
+        .sortedByDescending { it.lastTime }
+        .toImmutableList()
 
 /**
  * 一个私信会话。
@@ -209,41 +156,30 @@ data class PrivateSession(
 data class PrivateChatListUiState(
     val isLoading: Boolean = false,
     val sessions: ImmutableList<PrivateSession> = persistentListOf(),
+    val accountUid: Long = 0L,
+    val error: String? = null,
 ) : UiState
 
 sealed interface PrivateChatListUiEvent : UiEvent
 
 /**
- * 把消息列表聚合成会话列表。
+ * 把官方会话列表转成界面需要的模型。
  *
- * 私信消息组的 userInfo 是发送者，自己发的消息 peerUid 会是自己，
- * 无法据此推断对话方，这里只按对方发来的消息聚合。
+ * 官方会话里没有昵称与头像，只给出对方 uid 与 IM 唯一键，
+ * 昵称头像由进入会话时再拉取，这里先显示 uid。
  */
-private fun mergePrivateSessions(
-    current: ImmutableList<PrivateSession>,
-    incoming: ImmutableList<PrivateSession>,
-): ImmutableList<PrivateSession> =
-    (current + incoming)
-        .groupBy { it.peerUid }
-        .values
-        .map { sessions -> sessions.maxBy { it.lastTime } }
+private fun List<ImSessionApi.Session>.toSessionModels(): ImmutableList<PrivateSession> =
+    filter { it.isPrivateChat && it.peerUid > 0L }
+        .distinctBy { it.peerUid }
         .sortedByDescending { it.lastTime }
-        .toImmutableList()
-
-fun List<ChatWsMessage>.toSessions(): ImmutableList<PrivateSession> {
-    return filter { !it.isSelf && it.peerUid != 0L }
-        .groupBy { it.peerUid }
-        .mapNotNull { (peerUid, messages) ->
-            val latest = messages.maxByOrNull { it.msgTime } ?: return@mapNotNull null
+        .map { session ->
             PrivateSession(
-                peerUid = peerUid,
-                peerName = latest.peerName,
-                peerPortrait = latest.peerPortrait,
-                lastMessage = latest.content,
-                lastTime = latest.msgTime,
-                unreadCount = 0,
+                peerUid = session.peerUid,
+                peerName = session.peerUid.toString(),
+                peerPortrait = "",
+                lastMessage = session.summary,
+                lastTime = session.lastTime,
+                unreadCount = session.unreadNum,
             )
         }
-        .sortedByDescending { it.lastTime }
         .toImmutableList()
-}

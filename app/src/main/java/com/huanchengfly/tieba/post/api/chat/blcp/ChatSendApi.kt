@@ -2,7 +2,6 @@ package com.huanchengfly.tieba.post.api.chat.blcp
 
 import com.huanchengfly.tieba.post.api.models.chat.ChatCloudMeme
 import com.huanchengfly.tieba.post.api.models.chat.ChatMention
-import com.huanchengfly.tieba.post.components.ImageUploader
 import com.huanchengfly.tieba.post.utils.AccountUtil
 import com.huanchengfly.tieba.post.utils.SofireUtils
 import kotlinx.coroutines.flow.firstOrNull
@@ -11,6 +10,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -23,11 +23,43 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /**
- * 吧群发送能力。
+ * 连接保活期限。
  *
- * 群聊发送需要先完成 IM 登录拿到聊天身份（uk / bduk / trigger_id），
- * 再做 BLCP 的 sendMcastMsg。
+ * 服务端通过 next_interval_ms 指定心跳间隔。心跳成功会顺延期限，
+ * 连接可以长期复用；只有心跳失败或连接断开才重建。
  */
+internal class ChatConnectionDeadline private constructor(
+    private var expiresAtNanos: Long,
+    val delayMs: Long,
+) {
+    fun isExpired(nowNanos: Long): Boolean = nowNanos - expiresAtNanos >= 0L
+
+    /** 心跳成功后按同样的间隔顺延，保持连接可复用。 */
+    @Synchronized
+    fun extendFrom(nowNanos: Long) {
+        expiresAtNanos = nowNanos + TimeUnit.MILLISECONDS.toNanos(delayMs)
+    }
+
+    companion object {
+        private const val DEFAULT_HEARTBEAT_MS = 30_000L
+        private const val MIN_HEARTBEAT_MS = 5_000L
+        private const val MAX_HEARTBEAT_MS = 300_000L
+
+        fun fromLoginSuccess(loginSuccessAtNanos: Long, nextIntervalMs: Long): ChatConnectionDeadline {
+            // 取服务端间隔的一半提前心跳，留出一次失败重试余量。
+            val heartbeatMs = if (nextIntervalMs > 0L) {
+                nextIntervalMs / 2
+            } else {
+                DEFAULT_HEARTBEAT_MS
+            }.coerceIn(MIN_HEARTBEAT_MS, MAX_HEARTBEAT_MS)
+            return ChatConnectionDeadline(
+                expiresAtNanos = loginSuccessAtNanos + TimeUnit.MILLISECONDS.toNanos(heartbeatMs),
+                delayMs = heartbeatMs,
+            )
+        }
+    }
+}
+
 object ChatSendApi {
 
     private val client = okhttp3.OkHttpClient.Builder()
@@ -88,6 +120,7 @@ object ChatSendApi {
         private var room: Long? = null
         private var securityToken: String? = null
         private var expiryClose: Job? = null
+        private var deadline: ChatConnectionDeadline? = null
         private var released = false
 
         fun release() = synchronized(lifecycleLock) {
@@ -105,6 +138,7 @@ object ChatSendApi {
             device = null
             room = null
             securityToken = null
+            deadline = null
         }
 
         suspend fun sendChatRoomMessage(
@@ -119,73 +153,113 @@ object ChatSendApi {
             mentions: List<ChatMention> = emptyList(),
             robotSkill: Int? = null,
             cloudMeme: ChatCloudMeme? = null,
+            onTransmitting: suspend () -> Unit = {},
+            msgKey: String? = null,
+            onMessageKey: suspend (String) -> Unit = {},
         ): ChatCloudMeme? = withContext(Dispatchers.IO) {
-            mutex.withLock {
-                var stage = "连接"
-                try {
+            var stage = "连接"
+            try {
+                mutex.withLock {
+                    stage = "连接"
                     val connection = synchronized(lifecycleLock) {
                         check(!released) { "群聊页面已离开，连接已释放" }
+                        val currentDeadline = deadline
                         if (blcp?.isConnected != true || account != accountBduss ||
-                            device != cuidGalaxy2 || room != chatroomId
+                            device != cuidGalaxy2 || room != chatroomId ||
+                            currentDeadline == null || currentDeadline.isExpired(System.nanoTime())
                         ) {
                             close()
                             blcp = BlcpClient()
                         }
                         blcp!!
                     }
-                    var login = synchronized(lifecycleLock) { identity }
-                    if (login == null) {
-                        stage = "获取安全令牌"
-                        val zid = AccountUtil.getAccountInfoByBduss(accountBduss).zid
-                            ?.takeIf { it.isNotBlank() }
-                            ?: withTimeoutOrNull(15_000) { SofireUtils.fetchZid().firstOrNull() }
+                    try {
+                        var login = synchronized(lifecycleLock) { identity }
+                        if (login == null) {
+                            stage = "获取安全令牌"
+                            val zid = AccountUtil.getAccountInfoByBduss(accountBduss).zid
                                 ?.takeIf { it.isNotBlank() }
-                            ?: error("未取得设备安全令牌，请刷新账号登录信息后重试")
-                        stage = "连接"
-                        connection.connect()
-                        stage = "获取登录令牌"
-                        val token = fetchLcmToken(cuidGalaxy2)
-                        stage = "LCM 登录"
-                        val interval = connection.loginLcm(token, cuidGalaxy2)
-                        stage = "IM 登录"
-                        val newLogin = connection.loginIm(accountBduss, cuidGalaxy2, zid)
-                        login = newLogin
-                        stage = "加入群聊"
-                        connection.joinChatroom(chatroomId, newLogin.uk)
-                        synchronized(lifecycleLock) {
-                            check(blcp === connection) { "群聊页面已离开，连接已关闭" }
-                            identity = login
-                            account = accountBduss
-                            device = cuidGalaxy2
-                            room = chatroomId
-                            securityToken = zid
-                            // 尚无可靠的心跳协议，在首个心跳期限前主动回收登录态。
-                            val lifetimeMs = if (interval > 0) (interval / 2).coerceAtLeast(1L) else 30_000L
-                            expiryClose = scope.launch {
-                                delay(lifetimeMs.coerceAtMost(30_000L))
-                                mutex.withLock { close() }
+                                ?: withTimeoutOrNull(15_000) { SofireUtils.fetchZid().firstOrNull() }
+                                    ?.takeIf { it.isNotBlank() }
+                                // 线上已验证空 zid 可发送，Sofire 超时或无值不应在本地拒发。
+                                ?: ""
+                            stage = "连接"
+                            connection.connect()
+                            stage = "获取登录令牌"
+                            val token = fetchLcmToken(cuidGalaxy2)
+                            stage = "LCM 登录"
+                            val interval = connection.loginLcm(token, cuidGalaxy2)
+                            val loginSuccessAt = System.nanoTime()
+                            val connectionDeadline = ChatConnectionDeadline.fromLoginSuccess(
+                                loginSuccessAt,
+                                interval,
+                            )
+                            stage = "IM 登录"
+                            val newLogin = connection.loginIm(accountBduss, cuidGalaxy2, zid)
+                            login = newLogin
+                            stage = "加入群聊"
+                            connection.joinChatroom(chatroomId, newLogin.uk)
+                            synchronized(lifecycleLock) {
+                                check(blcp === connection) { "群聊页面已离开，连接已关闭" }
+                                identity = login
+                                account = accountBduss
+                                device = cuidGalaxy2
+                                room = chatroomId
+                                securityToken = zid
+                                deadline = connectionDeadline
+                                val keepAliveDelayMs = connectionDeadline.delayMs
+                                expiryClose = scope.launch {
+                                    while (true) {
+                                        delay(keepAliveDelayMs)
+                                        val shouldKeepAlive = synchronized(lifecycleLock) {
+                                            blcp === connection && deadline === connectionDeadline && connection.isConnected
+                                        }
+                                        if (!shouldKeepAlive) break
+                                        val ok = mutex.withLock {
+                                            val stillActive = synchronized(lifecycleLock) {
+                                                blcp === connection && deadline === connectionDeadline
+                                            }
+                                            if (!stillActive) return@withLock false
+                                            runCatching { connection.sendHeartbeat() }.isSuccess
+                                        }
+                                        if (!ok) {
+                                            mutex.withLock {
+                                                synchronized(lifecycleLock) {
+                                                    if (blcp === connection && deadline === connectionDeadline) close()
+                                                }
+                                            }
+                                            break
+                                        }
+                                        // 心跳成功后顺延期限，连接保持可复用。
+                                        connectionDeadline.extendFrom(System.nanoTime())
+                                    }
+                                }
                             }
                         }
+                        stage = "发送消息"
+                        val authenticated = checkNotNull(login)
+                        val payload = buildMessagePayload(
+                            chatroomId, text, forumId, forumLevel, authenticated.uk,
+                            BlcpCrypto.userId2Bduk(authenticated.userId), authenticated.triggerId,
+                            selfName, selfPortrait, accountBduss, mentions, robotSkill,
+                            synchronized(lifecycleLock) { securityToken }.orEmpty(), cloudMeme, msgKey,
+                        )
+                        onMessageKey(payload.getString("msg_key"))
+                        onTransmitting()
+                        connection.sendMcastMsg(chatroomId, payload)
+                        cloudMeme
+                    } catch (e: Exception) {
+                        synchronized(lifecycleLock) {
+                            if (blcp === connection) close()
+                        }
+                        throw e
                     }
-                    stage = "上传云表情"
-                    val preparedCloudMeme = cloudMeme?.let { ImageUploader("").uploadCloudMeme(it) }
-                    stage = "发送消息"
-                    val authenticated = checkNotNull(login)
-                    val payload = buildMessagePayload(
-                        chatroomId, text, forumId, forumLevel, authenticated.uk,
-                        BlcpCrypto.userId2Bduk(authenticated.userId), authenticated.triggerId,
-                        selfName, selfPortrait, accountBduss, mentions, robotSkill,
-                        checkNotNull(synchronized(lifecycleLock) { securityToken }), preparedCloudMeme,
-                    )
-                    connection.sendMcastMsg(chatroomId, payload)
-                    preparedCloudMeme
-                } catch (e: Exception) {
-                    close()
-                    if (e is CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException) throw e
-                    val detail = e.message.orEmpty().replace(accountBduss, "[已隐藏]")
-                        .replace(cuidGalaxy2, "[已隐藏]").take(300)
-                    throw IllegalStateException("群聊$stage 失败：${detail.ifBlank { e.javaClass.simpleName }}")
                 }
+            } catch (e: Exception) {
+                if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                val detail = e.message.orEmpty().replace(accountBduss, "[已隐藏]")
+                    .replace(cuidGalaxy2, "[已隐藏]").take(300)
+                throw IllegalStateException("群聊$stage 失败：${detail.ifBlank { e.javaClass.simpleName }}", e)
             }
         }
     }
@@ -210,8 +284,8 @@ object ChatSendApi {
         robotSkill: Int?,
         zid: String,
         cloudMeme: ChatCloudMeme? = null,
+        msgKey: String? = null,
     ): JSONObject {
-        require(zid.isNotBlank()) { "群聊设备安全令牌不能为空" }
         if (cloudMeme != null) {
             require(text.isBlank() && mentions.isEmpty() && robotSkill == null) {
                 "云表情消息不能包含文本、@或机器人技能"
@@ -302,12 +376,20 @@ object ChatSendApi {
             put("vip", "0")
             put("name", selfName)
             put("portrait", portraitWithTime)
+            // type=81/category=4 群消息内层：文本为 0，图片为 1，不是 SDK 的 1/2。
             put("content_type", if (cloudMeme == null) "0" else "1")
             put(
                 "content_body",
                 if (cloudMeme == null) JSONObject().put("text", text).toString()
-                else JSONObject().put("url", cloudMeme.sendImageUrl)
-                    .put("thumbnail", cloudMeme.sendThumbnailUrl).toString(),
+                else JSONObject().apply {
+                    // 官方 ImageMsg.getImgContent 只写 url / thumbnail / w / h。
+                    put("url", cloudMeme.sendImageUrl)
+                    put("thumbnail", cloudMeme.sendThumbnailUrl)
+                    if (cloudMeme.width > 0 && cloudMeme.height > 0) {
+                        put("w", cloudMeme.width)
+                        put("h", cloudMeme.height)
+                    }
+                }.toString(),
             )
             put("src", "")
             put("baidu_uk", bduk)
@@ -337,7 +419,7 @@ object ChatSendApi {
             put("type", 81)
             put("app_safe_ext", JSONObject().put("haotianjing", JSONObject().put("zid", zid)).toString())
             put("content", JSONObject().put("text", textData.toString()).toString())
-            put("msg_key", BlcpCrypto.computeMsgKey(bduk))
+            put("msg_key", msgKey?.takeIf { it.isNotBlank() } ?: BlcpCrypto.computeMsgKey(bduk))
             put("account_type", 1)
             put("sdk_version", BlcpConstants.CHAT_SDK_VERSION)
             put("event_list", JSONArray().apply {

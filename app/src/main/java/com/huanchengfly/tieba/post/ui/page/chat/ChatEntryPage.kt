@@ -2,6 +2,17 @@ package com.huanchengfly.tieba.post.ui.page.chat
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.CircularProgressIndicator
+import androidx.compose.material.ExperimentalMaterialApi
+import androidx.compose.material.pullrefresh.PullRefreshIndicator
+import androidx.compose.material.pullrefresh.pullRefresh
+import androidx.compose.material.pullrefresh.rememberPullRefreshState
+import androidx.compose.runtime.collectAsState
+import com.huanchengfly.tieba.post.ui.common.theme.compose.pullRefreshIndicator
+import com.huanchengfly.tieba.post.ui.widgets.compose.TextButton
+import com.huanchengfly.tieba.post.utils.AccountUtil
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,102 +22,165 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import com.huanchengfly.tieba.post.ui.page.ProvideNavigator
+import com.huanchengfly.tieba.post.ui.widgets.compose.BackNavigationIcon
+import com.huanchengfly.tieba.post.ui.widgets.compose.MyScaffold
+import com.huanchengfly.tieba.post.ui.widgets.compose.Toolbar
+import com.ramcosta.composedestinations.annotation.Destination
+import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.huanchengfly.tieba.post.arch.collectPartialAsState
 import com.huanchengfly.tieba.post.arch.pageViewModel
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.page.LocalNavigator
-import com.huanchengfly.tieba.post.ui.page.destinations.ChatRoomListPageDestination
+import com.huanchengfly.tieba.post.ui.page.destinations.ChatRoomPageDestination
 import com.huanchengfly.tieba.post.ui.widgets.compose.Avatar
 import com.huanchengfly.tieba.post.ui.widgets.compose.Container
-import com.huanchengfly.tieba.post.ui.widgets.compose.LazyLoad
 import com.huanchengfly.tieba.post.ui.widgets.compose.MyLazyColumn
 import com.huanchengfly.tieba.post.ui.widgets.compose.Sizes
 import com.huanchengfly.tieba.post.ui.widgets.compose.debounceClickable
 import com.huanchengfly.tieba.post.utils.StringUtil
 import kotlinx.collections.immutable.persistentListOf
 
-/**
- * 消息页的群聊 Tab：列出当前账号关注的贴吧，点击进入该吧的群聊列表。
- *
- * 群列表接口需要 fid，所以必须先选贴吧，这里以关注吧作为入口。
- */
+@OptIn(ExperimentalMaterialApi::class)
+@Destination
+@Composable
+fun ChatEntryPage(navigator: DestinationsNavigator) {
+    ProvideNavigator(navigator) {
+        MyScaffold(topBar = {
+            Toolbar(title = "发现群聊", navigationIcon = { BackNavigationIcon { navigator.navigateUp() } })
+        }) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding)) { ChatEntryPage() }
+        }
+    }
+}
+
+/** 优先展示订阅群，再渐进补充全部关注贴吧的公开群。 */
+@OptIn(ExperimentalMaterialApi::class)
 @Composable
 fun ChatEntryPage(
     viewModel: ChatEntryViewModel = pageViewModel(),
 ) {
-    LazyLoad(loaded = viewModel.initialized) {
+    val accountUid = AccountUtil.LocalAccount.current?.uid
+    LaunchedEffect(accountUid) {
         viewModel.send(ChatEntryUiIntent.Load)
         viewModel.initialized = true
     }
     val navigator = LocalNavigator.current
-    val forums by viewModel.uiState.collectPartialAsState(
-        prop1 = ChatEntryUiState::forums,
-        initial = persistentListOf(),
-    )
+    val state by viewModel.uiState.collectAsState()
+    // Compose 账号状态变化时立即隐藏旧列表，不等待旧请求返回。
+    val accountMatches = state.accountUid == accountUid
+    val rooms = if (accountMatches) state.rooms else persistentListOf()
+    var query by rememberSaveable(accountUid) { mutableStateOf("") }
+    val results = rooms.filter { it.name.contains(query.trim(), true) || it.forumName.contains(query.trim(), true) }
+    val loading = !accountMatches || state.isLoading || !state.hasLoaded
+    val refresh = { viewModel.send(ChatEntryUiIntent.Load) }
+    val pullRefreshState = rememberPullRefreshState(state.isLoading, refresh)
     val lazyListState = rememberLazyListState()
-    var query by rememberSaveable { mutableStateOf("") }
-    val results = forums.filter { it.forumName.contains(query.trim(), ignoreCase = true) }
 
+    Box(Modifier.fillMaxSize().pullRefresh(pullRefreshState)) {
     MyLazyColumn(
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(vertical = 4.dp),
         state = lazyListState,
     ) {
-        item(key = "forum-search") {
-            ConversationSearch(query, "搜索关注的贴吧", results.size) { query = it }
+        if (rooms.isNotEmpty() && loading) {
+            item { Text("正在加载更多关注吧群…", Modifier.padding(16.dp), color = ExtendedTheme.colors.textSecondary) }
         }
-        items(items = results, key = { it.forumId }) { forum ->
+        if (accountMatches && state.error != null) {
+            item {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text(
+                        text = "部分群列表加载失败（${state.failedCount} 项）。" +
+                            (if (rooms.isNotEmpty()) "已保留可用群。" else "") + state.error?.message.orEmpty(),
+                        color = ExtendedTheme.colors.textSecondary,
+                    )
+                    TextButton(onClick = refresh) { Text("重试") }
+                }
+            }
+        }
+        if (rooms.isEmpty() && !loading) {
+            item {
+                Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = if (state.error != null) "加载群聊列表失败，请重试"
+                            else "当前服务端未返回可展示群，可下拉刷新重试",
+                        color = ExtendedTheme.colors.textSecondary,
+                    )
+                    TextButton(onClick = refresh) { Text("重新加载") }
+                }
+            }
+        }
+        item(key = "group-search") {
+            ConversationSearch(query, "搜索群聊或贴吧", results.size) { query = it }
+        }
+        items(items = results, key = { it.roomId }) { room ->
             Container {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .debounceClickable(onClick = {
-                            val fid = forum.forumId.toLongOrNull() ?: 0L
-                            if (fid != 0L) {
-                                navigator.navigate(
-                                    ChatRoomListPageDestination(
-                                        fid = fid,
-                                        forumName = forum.forumName,
-                                    )
+                            navigator.navigate(
+                                ChatRoomPageDestination(
+                                    roomId = room.roomId,
+                                    roomName = room.name.ifBlank { room.forumName },
+                                    fid = room.forumId,
                                 )
-                            }
+                            )
                         })
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Avatar(
-                        data = StringUtil.getAvatarUrl(forum.avatar),
+                        data = StringUtil.getAvatarUrl(room.avatar),
                         size = Sizes.Medium,
                         contentDescription = null,
                     )
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         Text(
-                            text = forum.forumName,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontWeight = FontWeight.SemiBold,
+                            text = room.name.ifBlank { room.forumName },
                             style = MaterialTheme.typography.subtitle1,
                             color = ExtendedTheme.colors.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            text = "查看聊天室",
-                            style = MaterialTheme.typography.caption,
-                            color = ExtendedTheme.colors.textSecondary,
-                        )
+                        if (room.forumName.isNotBlank()) {
+                            Text(
+                                text = room.forumName,
+                                style = MaterialTheme.typography.caption,
+                                color = ExtendedTheme.colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                    Text("Lv.${forum.userLevel}", color = ExtendedTheme.colors.primary,
-                        style = MaterialTheme.typography.caption, fontWeight = FontWeight.Bold)
                 }
             }
         }
+    }
+    if (rooms.isEmpty() && loading) {
+        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(color = ExtendedTheme.colors.primary)
+            Text("正在加载群聊…", Modifier.padding(16.dp), color = ExtendedTheme.colors.textSecondary)
+        }
+    }
+    PullRefreshIndicator(
+        refreshing = state.isLoading && rooms.isNotEmpty(),
+        state = pullRefreshState,
+        modifier = Modifier.align(Alignment.TopCenter),
+        backgroundColor = ExtendedTheme.colors.pullRefreshIndicator,
+        contentColor = ExtendedTheme.colors.primary,
+    )
     }
 }

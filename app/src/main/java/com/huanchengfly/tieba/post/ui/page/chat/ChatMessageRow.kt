@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import com.huanchengfly.tieba.post.goToActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -12,12 +13,16 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
+import com.huanchengfly.tieba.post.ui.widgets.compose.VoicePlayer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,7 +36,10 @@ import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,9 +47,15 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.huanchengfly.tieba.post.R
+import com.huanchengfly.tieba.post.api.models.chat.ChatMessageKind
+import com.huanchengfly.tieba.post.api.models.chat.ChatMessageSemantics
 import com.huanchengfly.tieba.post.api.models.chat.SendState
 import com.huanchengfly.tieba.post.models.PhotoViewData
 import com.huanchengfly.tieba.post.models.PicItem
@@ -49,8 +63,9 @@ import com.huanchengfly.tieba.post.ui.common.PbContentText
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.page.destinations.UserProfilePageDestination
 import com.huanchengfly.tieba.post.ui.widgets.compose.Avatar
+import com.huanchengfly.tieba.post.ui.widgets.compose.CloudMemeImageMenu
 import com.huanchengfly.tieba.post.ui.widgets.compose.LongClickMenu
-import com.huanchengfly.tieba.post.ui.widgets.compose.NetworkImage
+import com.huanchengfly.tieba.post.ui.widgets.compose.rememberCloudMemeImageCollector
 import com.huanchengfly.tieba.post.ui.widgets.compose.rememberMenuState
 import com.huanchengfly.tieba.post.ui.widgets.compose.Sizes
 import java.text.SimpleDateFormat
@@ -59,6 +74,7 @@ import java.util.Locale
 import com.huanchengfly.tieba.post.utils.StringUtil
 import com.huanchengfly.tieba.post.utils.appPreferences
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * 聊天消息行，群聊与私信共用。
@@ -66,6 +82,15 @@ import com.ramcosta.composedestinations.navigation.DestinationsNavigator
  * 结构参考 JetChat 与 compose_chat：整行按收发方靠左/靠右，自己消息的状态指示器
  * 放在气泡左侧同一个内层 Row 里，固定宽度不参与 weight，避免气泡宽度抖动。
  */
+private val NON_IMAGE_MESSAGE_KINDS = setOf(
+    ChatMessageKind.VOICE,
+    ChatMessageKind.TEXT_TO_SPEECH,
+    ChatMessageKind.SYSTEM_EVENT,
+    ChatMessageKind.DELETE_EVENT,
+    ChatMessageKind.EMOTION_REACTION,
+    ChatMessageKind.CONTROL,
+)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChatMessageRow(
@@ -82,13 +107,19 @@ fun ChatMessageRow(
     modifier: Modifier = Modifier,
     images: List<String> = emptyList(),
     transportAccepted: Boolean = false,
+    semantics: ChatMessageSemantics = ChatMessageSemantics(),
+    /** 语音消息播放地址；非空时渲染与回帖一致的语音气泡。 */
+    voiceUrl: String? = null,
+    /** 语音时长，单位毫秒。 */
+    voiceDurationMs: Int = 0,
     onAvatarClick: () -> Unit = {},
     onAvatarLongClick: (() -> Unit)? = null,
 ) {
     val bubbleColor = if (isSelf) ExtendedTheme.colors.primary else ExtendedTheme.colors.chip
     val textColor = if (isSelf) ExtendedTheme.colors.onPrimary else ExtendedTheme.colors.onChip
-    val hasImages = images.isNotEmpty()
-    val screenWidth = LocalConfiguration.current.screenWidthDp
+    val hasImages = images.isNotEmpty() && semantics.kind !in NON_IMAGE_MESSAGE_KINDS
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth()) {
+    val screenWidth = maxWidth.value
     val compact = screenWidth < 360
     val grouping = messageGrouping(msgTime, previousTime, sameSender)
     val grouped = grouping == MessageGrouping.CONTINUATION
@@ -98,11 +129,31 @@ fun ChatMessageRow(
         clipboard.setPrimaryClip(ClipData.newPlainText("message", text))
         Toast.makeText(context, R.string.chat_message_copied, Toast.LENGTH_SHORT).show()
     }
+    val semanticLabel = when (semantics.kind) {
+        ChatMessageKind.VOICE -> "语音消息"
+        ChatMessageKind.LARGE_EMOTICON -> "大表情"
+        ChatMessageKind.IMAGE_TO_TEXT -> "图生文"
+        ChatMessageKind.SINGLE_TEXT_IMAGE -> "图文消息"
+        ChatMessageKind.TEXT_TO_SPEECH -> "文字转语音"
+        ChatMessageKind.AI_INTRODUCTION -> "AI 介绍"
+        ChatMessageKind.WEB_CHAT -> "WebChat 消息"
+        ChatMessageKind.POST_SHARE -> "帖子分享"
+        ChatMessageKind.DELETE_EVENT -> "消息已删除"
+        ChatMessageKind.EMOTION_REACTION -> "表情回应"
+        ChatMessageKind.SYSTEM_EVENT -> "系统消息"
+        ChatMessageKind.CONTROL -> "控制消息"
+        ChatMessageKind.UNKNOWN -> semantics.summary.takeIf { it.isNotBlank() } ?: "未知消息"
+        else -> null
+    }
     val displayText = when {
-        hasImages -> text
-        else -> text.ifBlank { stringResource(id = R.string.text_chat_unsupported_message) }
+        text.isNotBlank() -> text
+        hasImages -> ""
+        semanticLabel != null -> semanticLabel
+        else -> stringResource(id = R.string.text_chat_unsupported_message)
     }
 
+    val annotatedText = remember(displayText) { annotateChatLinks(displayText) }
+    Column {
     if (grouping == MessageGrouping.TIMESTAMP) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             val pattern = android.text.format.DateFormat.getBestDateTimePattern(
@@ -121,7 +172,7 @@ fun ChatMessageRow(
         }
     }
     Row(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = if (compact) 6.dp else 12.dp)
             .padding(top = if (grouped) 4.dp else 12.dp),
@@ -196,7 +247,9 @@ fun ChatMessageRow(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             if (hasImages) ChatMessageImages(images, isSelf)
-                            if (!hasImages || text.isNotBlank()) {
+                            if (voiceUrl != null) {
+                                VoicePlayer(url = voiceUrl, duration = voiceDurationMs)
+                            } else if (!hasImages || text.isNotBlank()) {
                                 val shape = RoundedCornerShape(
                                     topStart = if (!isSelf && !grouped) 5.dp else 18.dp,
                                     topEnd = if (isSelf && !grouped) 5.dp else 18.dp,
@@ -204,7 +257,7 @@ fun ChatMessageRow(
                                     bottomEnd = 18.dp,
                                 )
                                 PbContentText(
-                                    text = displayText,
+                                    text = annotatedText,
                                     modifier = Modifier
                                         .clip(shape)
                                         .background(bubbleColor)
@@ -219,6 +272,21 @@ fun ChatMessageRow(
             )
         }
     }
+    }
+    }
+}
+
+internal fun annotateChatLinks(text: String): AnnotatedString = buildAnnotatedString {
+    append(text)
+    Regex("https?://[^\\s<>\\\"，。！？；、（）【】]+", RegexOption.IGNORE_CASE)
+        .findAll(text).forEach { match ->
+            val url = match.value.trimEnd('.', ',', ';', ')', ']', '}')
+            if (url.toHttpUrlOrNull() != null) {
+                val end = match.range.first + url.length
+                addStringAnnotation("url", url, match.range.first, end)
+                addStyle(SpanStyle(textDecoration = TextDecoration.Underline), match.range.first, end)
+            }
+        }
 }
 
 /**
@@ -226,7 +294,11 @@ fun ChatMessageRow(
  *
  * 群聊图片地址是完整的 CDN 链接，直接交给 NetworkImage 加载；
  * 传入 photoViewData 后点击即可全屏查看大图。
+ *
+ * 长按弹收藏菜单，与单击打开大图共用 combinedClickable，
+ * 因此两个动作不会同时触发，也不影响 PhotoView 自身的翻页手势。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatMessageImages(
     images: List<String>,
@@ -235,6 +307,7 @@ private fun ChatMessageImages(
 ) {
     val context = LocalContext.current
     val radius = context.appPreferences.radius.dp
+    val collector = rememberCloudMemeImageCollector()
     val picItems = remember(images) {
         images.mapIndexed { index, url ->
             PicItem(
@@ -254,19 +327,60 @@ private fun ChatMessageImages(
         horizontalAlignment = if (isSelf) Alignment.End else Alignment.Start,
     ) {
         images.forEachIndexed { index, url ->
-            NetworkImage(
-                imageUri = url,
-                contentDescription = stringResource(id = R.string.desc_image),
-                modifier = Modifier
-                    .focusable()
-                    .clip(RoundedCornerShape(radius))
-                    .size(if (single) 180.dp else 96.dp),
-                photoViewData = PhotoViewData(
-                    picItems = picItems,
-                    index = index,
-                ),
-                contentScale = ContentScale.Crop,
-            )
+            androidx.compose.runtime.key(index, url) {
+                androidx.compose.foundation.layout.BoxWithConstraints {
+                    // 与 AsyncImage 同处子组合，避免图片状态先于 contentScale 初始化而启动。
+                    val state = com.github.panpf.sketch.compose.rememberAsyncImageState()
+                    val result = state.result as? com.github.panpf.sketch.request.DisplayResult.Success
+                    val ratio = result?.imageInfo?.let {
+                        if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height else 1f
+                    } ?: 1f
+                    val imageWidth = minOf(maxWidth, if (single) 240.dp else 144.dp,
+                        (320.dp * ratio).coerceAtLeast(44.dp))
+                    val imageHeight = (imageWidth / ratio).coerceIn(44.dp, 320.dp)
+                    var shouldLoad by remember(url) {
+                        androidx.compose.runtime.mutableStateOf(
+                            com.huanchengfly.tieba.post.ui.widgets.compose.shouldLoadImage(context, false)
+                        )
+                    }
+                    var menuExpanded by remember(url) { mutableStateOf(false) }
+                    val darken = ExtendedTheme.colors.isNightMode && context.appPreferences.imageDarkenWhenNightMode
+                    val request = remember(url, shouldLoad, darken) {
+                        com.github.panpf.sketch.request.DisplayRequest(context, url) {
+                            if (!shouldLoad) depth(com.github.panpf.sketch.request.Depth.LOCAL)
+                            if (darken) {
+                                transformations(com.github.panpf.sketch.transform.MaskTransformation(android.graphics.Color.parseColor("#99000000")))
+                            }
+                        }
+                    }
+                    com.github.panpf.sketch.compose.AsyncImage(
+                        request = request,
+                        state = state,
+                        contentDescription = stringResource(id = R.string.desc_image),
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(width = imageWidth, height = imageHeight)
+                            .clip(RoundedCornerShape(radius))
+                            .combinedClickable(
+                                onLongClick = { menuExpanded = true },
+                                onClick = {
+                                    if (!shouldLoad) shouldLoad = true
+                                    else context.goToActivity<com.huanchengfly.tieba.post.ui.page.photoview.PhotoViewActivity> {
+                                        putExtra(
+                                            com.huanchengfly.tieba.post.ui.page.photoview.PhotoViewActivity.EXTRA_PHOTO_VIEW_DATA,
+                                            PhotoViewData(picItems = picItems, index = index),
+                                        )
+                                    }
+                                },
+                            ),
+                    )
+                    CloudMemeImageMenu(
+                        expanded = menuExpanded,
+                        isCollecting = collector.isCollecting(url),
+                        onDismiss = { menuExpanded = false },
+                        onCollect = { collector.collect(url) },
+                    )
+                }
+            }
         }
     }
 }
@@ -285,7 +399,7 @@ fun navigateToUserProfile(navigator: DestinationsNavigator, uid: Long) {
 /**
  * 传输阶段转圈，ACK 后静默核对回显；失败显示感叹号并可点击重发。
  *
- * 固定 20dp，三种状态位置一致，切换时不会引起布局跳动。
+ * 固定 48dp 触控区、20dp 图标，状态位置一致，切换时不会引起布局跳动。
  */
 @Composable
 private fun ChatSendStateIndicator(
@@ -293,25 +407,29 @@ private fun ChatSendStateIndicator(
     transportAccepted: Boolean,
     onRetryClick: () -> Unit,
 ) {
-    Box(modifier = Modifier.size(20.dp)) {
+    Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
         when (state) {
             SendState.SENDING -> {
                 if (!transportAccepted) CircularProgressIndicator(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.size(20.dp),
                     strokeWidth = 2.dp,
                     color = ExtendedTheme.colors.textSecondary,
                 )
             }
 
-            SendState.FAILED -> IconButton(
+            SendState.FAILED, SendState.UNKNOWN -> IconButton(
                 onClick = onRetryClick,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     imageVector = Icons.Outlined.ErrorOutline,
-                    contentDescription = stringResource(id = R.string.btn_resend),
+                    contentDescription = if (state == SendState.UNKNOWN) {
+                        "发送结果未确认，点击查看并重试"
+                    } else {
+                        "发送失败，点击重试"
+                    },
                     tint = MaterialTheme.colors.error,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.size(20.dp),
                 )
             }
 

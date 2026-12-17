@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,8 +39,10 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.EmojiEmotions
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,11 +57,15 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.viewinterop.AndroidView
@@ -99,6 +106,7 @@ fun ChatComposer(
     robotCommandName: String? = null,
     onCancelRobotCommand: (() -> Unit)? = null,
     onCloudMemeClick: ((ChatCloudMeme) -> Unit)? = null,
+    onPhotoClick: (() -> Unit)? = null,
 ) {
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
@@ -111,9 +119,17 @@ fun ChatComposer(
         availableHeight < 600.dp || showEmoticonPanel -> 4
         else -> 6
     }
-    val emoticonPanelHeight = 156.dp.coerceAtMost(
-        (availableHeight - 112.dp).coerceAtLeast(96.dp)
-    )
+    var inputBarHeight by remember { mutableStateOf(56.dp) }
+    val navigationHeight = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+    val maxPanelHeight = (availableHeight - inputBarHeight - navigationHeight)
+        .coerceAtLeast(0.dp)
+    val emoticonPanelHeight = if (maxPanelHeight > 0.dp) {
+        (availableHeight * 0.58f)
+            .coerceIn(200.dp, 360.dp)
+            .coerceAtMost(maxPanelHeight)
+    } else {
+        0.dp
+    }
     var panelExpanded by remember { mutableStateOf(false) }
     val dragThreshold = with(density) { 24.dp.toPx() }
     val panelScrollConnection = remember(dragThreshold) {
@@ -148,6 +164,7 @@ fun ChatComposer(
     var menuExpanded by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val currentOnValueChange = rememberUpdatedState(onValueChange)
     val currentShowEmoticonPanel = rememberUpdatedState(showEmoticonPanel)
     val currentDismissEmoticonPanel = rememberUpdatedState(onDismissEmoticonPanel)
@@ -155,6 +172,25 @@ fun ChatComposer(
     val disabledTextColor = ExtendedTheme.colors.textDisabled.toArgb()
     val surfaceColor = ExtendedTheme.colors.bottomBarSurface.toArgb()
     val placeholderColor = ExtendedTheme.colors.textSecondary.toArgb()
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                panelExpanded = false
+                menuExpanded = false
+                focusManager.clearFocus(force = true)
+                keyboardController?.hide()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            panelExpanded = false
+            menuExpanded = false
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+        }
+    }
 
     LaunchedEffect(enabled) {
         if (!enabled) menuExpanded = false
@@ -183,16 +219,17 @@ fun ChatComposer(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .onSizeChanged { inputBarHeight = with(density) { it.height.toDp() } }
                 .padding(
                     horizontal = when {
                         configuration.isScreenRound -> 16.dp
                         configuration.screenWidthDp < 360 -> 4.dp
                         else -> 12.dp
                     },
-                    vertical = 8.dp,
+                    vertical = 4.dp,
                 ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (configuration.screenWidthDp < 360) 0.dp else 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (configuration.screenWidthDp < 360) 0.dp else 8.dp),
         ) {
             IconButton(onClick = onToggleEmoticonPanel, enabled = enabled, modifier = Modifier.size(48.dp)) {
                 Icon(
@@ -290,7 +327,7 @@ fun ChatComposer(
                 },
                 modifier = Modifier.weight(1f).heightIn(min = 46.dp).clip(RoundedCornerShape(22.dp)),
             )
-            if (onMentionClick != null || onRobotClick != null || robotCommandName != null) Box {
+            Box {
                 IconButton(
                     onClick = { menuExpanded = !menuExpanded },
                     modifier = Modifier.size(48.dp),
@@ -309,6 +346,15 @@ fun ChatComposer(
                         .heightIn(max = menuMaxHeight)
                         .background(ExtendedTheme.colors.menuBackground),
                 ) {
+                    if (onPhotoClick != null) {
+                        DropdownMenuItem(onClick = {
+                            menuExpanded = false
+                            onPhotoClick()
+                        }) {
+                            Icon(Icons.Outlined.Image, contentDescription = null, tint = ExtendedTheme.colors.text)
+                            Text("图片", modifier = Modifier.padding(start = 12.dp), color = ExtendedTheme.colors.text)
+                        }
+                    }
                     if (onMentionClick != null) {
                         DropdownMenuItem(onClick = {
                             menuExpanded = false
@@ -363,7 +409,7 @@ fun ChatComposer(
         }
         if (showEmoticonPanel) {
             val panelHeight = if (panelExpanded) {
-                (availableHeight - 64.dp).coerceAtLeast(160.dp)
+                maxPanelHeight
             } else {
                 emoticonPanelHeight
             }

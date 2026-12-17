@@ -35,13 +35,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.accompanist.drawablepainter.rememberDrawablePainter
 import com.huanchengfly.tieba.post.R
+import com.huanchengfly.tieba.post.components.uploadChatPhoto
 import com.huanchengfly.tieba.post.api.models.chat.ChatCloudMeme
+import com.huanchengfly.tieba.post.repository.CloudMeme
 import com.huanchengfly.tieba.post.repository.CloudMemeRepository
 import com.huanchengfly.tieba.post.repository.CloudMemeSession
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.utils.AccountUtil.LocalAccount
 import com.huanchengfly.tieba.post.utils.Emoticon
 import com.huanchengfly.tieba.post.utils.EmoticonManager
+import com.huanchengfly.tieba.post.utils.rememberChatImagePicker
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 
 /** 基础表情插入输入框，云表情由聊天页通过图片消息发送。 */
 @Composable
@@ -49,6 +57,22 @@ fun EmoticonPickerPanel(
     modifier: Modifier = Modifier,
     onEmoticonClick: (Emoticon) -> Unit,
     onCloudMemeClick: ((ChatCloudMeme) -> Unit)? = null,
+) = EmoticonPickerContent(modifier, onEmoticonClick, onCloudMemeClick, chatMode = true)
+
+@Composable
+internal fun ReplyEmoticonPickerPanel(
+    modifier: Modifier = Modifier,
+    onEmoticonClick: (Emoticon) -> Unit,
+    onCloudMemeClick: ((CloudMeme) -> Unit)?,
+) = EmoticonPickerContent(modifier, onEmoticonClick, onReplyMemeClick = onCloudMemeClick)
+
+@Composable
+private fun EmoticonPickerContent(
+    modifier: Modifier,
+    onEmoticonClick: (Emoticon) -> Unit,
+    onCloudMemeClick: ((ChatCloudMeme) -> Unit)? = null,
+    chatMode: Boolean = false,
+    onReplyMemeClick: ((CloudMeme) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val emoticons = remember {
@@ -58,10 +82,65 @@ fun EmoticonPickerPanel(
     val account = LocalAccount.current
     val uid = account?.uid.orEmpty()
     val bduss = account?.bduss.orEmpty()
+    val scope = rememberCoroutineScope()
+    var uploadJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var pickingUpload by remember { mutableStateOf(false) }
+    var pickerAccount by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val currentAccount by androidx.compose.runtime.rememberUpdatedState(uid to bduss)
+    val collectionVersion = remember(uid, bduss) { mutableStateOf(0) }
+    DisposableEffect(uid, bduss) {
+        onDispose {
+            uploadJob?.cancel()
+            uploadJob = null
+        }
+    }
+    val pickUpload = if (chatMode) rememberChatImagePicker { result ->
+        pickingUpload = false
+        val selectedAccount = pickerAccount
+        pickerAccount = null
+        result?.takeIf {
+            selectedAccount == currentAccount && uid.isNotBlank() && bduss.isNotBlank() && uploadJob == null
+        }?.let { uri ->
+            uploadJob = scope.launch {
+                try {
+                    val meme = uploadChatPhoto(uri)
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    if (currentAccount != selectedAccount) return@launch
+                    val cache = CloudMemeRepository.cache(context.applicationContext.filesDir)
+                    val picId = meme.officialPicId ?: error("上传响应缺少官方 pic_id")
+                    cache.addCollected(uid, bduss, picId)
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    if (currentAccount != selectedAccount) return@launch
+                    collectionVersion.value++
+                    Toast.makeText(context, "已上传并加入云收藏", Toast.LENGTH_SHORT).show()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
+                    if (currentAccount == selectedAccount) {
+                        val message = if (error is SecurityException || error is java.io.FileNotFoundException) {
+                            "无法读取图片，授权可能已失效，请重新选图"
+                        } else {
+                            error.message ?: "上传收藏失败"
+                        }
+                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                    }
+                } finally {
+                    if (uploadJob === kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]) {
+                        uploadJob = null
+                    }
+                }
+            }
+        }
+    } else null
 
     Column(modifier = modifier) {
         Row(modifier = Modifier.fillMaxWidth()) {
-            listOf("基础", "云收藏", "云 DIY").forEachIndexed { index, title ->
+            val categories = when {
+                chatMode -> listOf("基础", "云收藏", "云 DIY")
+                onReplyMemeClick != null -> listOf("基础", "云收藏", "云 DIY", "表情包")
+                else -> listOf("基础")
+            }
+            categories.forEachIndexed { index, title ->
                 TextButton(onClick = { category = index }, modifier = Modifier.weight(1f)) {
                     Text(title, color = if (category == index) ExtendedTheme.colors.primary else ExtendedTheme.colors.text)
                 }
@@ -71,12 +150,22 @@ fun EmoticonPickerPanel(
             val scope = rememberCoroutineScope()
             val cache = remember { CloudMemeRepository.cache(context.applicationContext.filesDir) }
             val session = remember {
-                CloudMemeSession(scope, cached = { cache.cached(uid) }) {
-                    cache.load(uid, bduss, force = true)
-                }
+                CloudMemeSession(
+                    scope = scope,
+                    cached = { cache.cached(uid) },
+                    requiresMetadata = !chatMode,
+                    load = { cache.load(uid, bduss, force = true) },
+                )
             }
             DisposableEffect(session) { onDispose { session.close() } }
             val state by session.state.collectAsState()
+            var refreshedCollectionVersion by remember { mutableStateOf(0) }
+            LaunchedEffect(collectionVersion.value, state.loading) {
+                if (collectionVersion.value > refreshedCollectionVersion && !state.loading) {
+                    refreshedCollectionVersion = collectionVersion.value
+                    session.refresh()
+                }
+            }
             LaunchedEffect(category) {
                 if (category != 0 && uid.isNotBlank() && bduss.isNotBlank() &&
                     state.lists == null && state.error == null && !state.loading
@@ -96,8 +185,8 @@ fun EmoticonPickerPanel(
                             ),
                             contentDescription = stringResource(id = R.string.emoticon, emoticon.name),
                             contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(48.dp).padding(8.dp)
-                                .clickable { onEmoticonClick(emoticon) },
+                            modifier = Modifier.size(48.dp)
+                                .clickable { onEmoticonClick(emoticon) }.padding(8.dp),
                         )
                     }
                 }
@@ -105,16 +194,39 @@ fun EmoticonPickerPanel(
                 Text("登录后可查看当前账号的云表情", color = ExtendedTheme.colors.textSecondary,
                     modifier = Modifier.padding(12.dp))
             } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(if (onCloudMemeClick != null) "点击表情立即发送" else "当前会话暂不支持云表情发送", color = ExtendedTheme.colors.textSecondary,
-                        fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    Text(
+                        text = when {
+                            !chatMode -> "点击表情插入正文"
+                            onCloudMemeClick != null -> "点击表情发送；上传收藏使用下方按钮"
+                            else -> "当前会话暂不支持云表情发送"
+                        },
+                        color = ExtendedTheme.colors.textSecondary,
+                        fontSize = 12.sp,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (pickUpload != null && category == 1) {
+                        TextButton(
+                            onClick = {
+                                if (uploadJob != null) {
+                                    uploadJob?.cancel()
+                                } else {
+                                    pickerAccount = currentAccount
+                                    pickingUpload = true
+                                    pickUpload()
+                                }
+                            },
+                            enabled = !pickingUpload,
+                        ) {
+                            Text(if (uploadJob != null) "取消上传" else if (pickingUpload) "选择中…" else "上传收藏", color = ExtendedTheme.colors.primary)
+                        }
+                    }
                     TextButton(onClick = session::refresh, enabled = !state.loading) {
                         Text(if (state.loading) "加载中…" else "刷新", color = ExtendedTheme.colors.primary)
                     }
+                    }
+                    if (uploadJob != null) Text("正在上传并收藏…", color = ExtendedTheme.colors.textSecondary, fontSize = 12.sp)
                 }
                 state.error?.let { error ->
                     Text(
@@ -125,32 +237,149 @@ fun EmoticonPickerPanel(
                     )
                 }
                 val memes = state.lists?.let { if (category == 1) it.collected else it.diy }
-                if (memes != null && memes.isEmpty()) {
-                    Text(if (category == 1) "当前账号暂无云收藏" else "当前账号暂无云 DIY 表情",
-                        color = ExtendedTheme.colors.textSecondary, modifier = Modifier.padding(12.dp))
+                if (category == 3) {
+                    ReplyMemePackageList(
+                        uid = uid,
+                        bduss = bduss,
+                        packageIds = state.lists?.packageIds.orEmpty(),
+                        onSelect = onReplyMemeClick,
+                    )
+                } else {
+                    if (memes != null && memes.isEmpty()) {
+                        Text(if (category == 1) "当前账号暂无云收藏" else "当前账号暂无云 DIY 表情",
+                            color = ExtendedTheme.colors.textSecondary, modifier = Modifier.padding(12.dp))
+                    }
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(72.dp),
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    ) {
+                        items(memes.orEmpty(), key = { it.id }) { meme ->
+                            NetworkImage(
+                                imageUri = meme.displayUrl,
+                                contentDescription = "云表情 ${meme.id}",
+                                contentScale = ContentScale.Fit,
+                                skipNetworkCheck = true,
+                                modifier = Modifier.aspectRatio(1f).padding(8.dp)
+                                    .background(ExtendedTheme.colors.background)
+                                    .clickable(enabled = onCloudMemeClick != null || onReplyMemeClick != null) {
+                                        if (onReplyMemeClick != null) {
+                                            val active = com.huanchengfly.tieba.post.utils.AccountUtil.currentAccount
+                                            if (active?.uid != uid || active?.bduss != bduss) return@clickable
+                                            if (!state.loading && meme.replyIdPart == null) session.refresh()
+                                            onReplyMemeClick(meme)
+                                            return@clickable
+                                        }
+                                        val selected = runCatching { ChatCloudMeme(meme.id, meme.imageUrl) }.getOrNull()
+                                        if (selected == null) {
+                                            Toast.makeText(context, "此表情缺少有效原图地址，请刷新后重试", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            onCloudMemeClick?.invoke(selected)
+                                        }
+                                    },
+                            )
+                        }
+                    }
                 }
-                LazyVerticalGrid(
+            }
+        }
+    }
+}
+
+/**
+ * 回帖表情包分类：先列出账号的包，点开后再展示包内贴纸。
+ * 包内条目由官方 download 接口单独拉取，不能复用聊天那份扁平收藏。
+ */
+@Composable
+private fun ReplyMemePackageList(
+    uid: String,
+    bduss: String,
+    packageIds: List<String>,
+    onSelect: ((CloudMeme) -> Unit)?,
+) {
+    if (packageIds.isEmpty()) {
+        Text(
+            "当前账号没有可用的回帖表情包",
+            color = ExtendedTheme.colors.textSecondary,
+            modifier = Modifier.padding(12.dp),
+        )
+        return
+    }
+    var selectedPackageId by remember(packageIds) { mutableStateOf<String?>(null) }
+    var packageDetail by remember(packageIds) {
+        mutableStateOf<com.huanchengfly.tieba.post.repository.CloudMemePackage?>(null)
+    }
+    var loading by remember(packageIds) { mutableStateOf(false) }
+    var error by remember(packageIds) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(selectedPackageId, bduss) {
+        val id = selectedPackageId ?: return@LaunchedEffect
+        loading = true
+        error = null
+        packageDetail = null
+        try {
+            packageDetail = com.huanchengfly.tieba.post.repository.CloudMemeRepository.loadPackage(bduss, id)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            error = failure.message ?: "表情包加载失败"
+        } finally {
+            loading = false
+        }
+    }
+
+    val current = packageDetail
+    if (selectedPackageId != null && (loading || current != null || error != null)) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { selectedPackageId = null; packageDetail = null; error = null }) {
+                    Text("返回", color = ExtendedTheme.colors.primary)
+                }
+                Text(
+                    current?.name?.takeIf { it.isNotBlank() } ?: "表情包",
+                    color = ExtendedTheme.colors.text,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            when {
+                loading -> Text("加载中…", color = ExtendedTheme.colors.textSecondary, modifier = Modifier.padding(12.dp))
+                error != null -> Text(error!!, color = ExtendedTheme.colors.textSecondary, modifier = Modifier.padding(12.dp))
+                current != null -> LazyVerticalGrid(
                     columns = GridCells.Adaptive(72.dp),
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 ) {
-                    items(memes.orEmpty(), key = { it.id }) { meme ->
+                    items(current.memes, key = { it.id }) { meme ->
                         NetworkImage(
                             imageUri = meme.displayUrl,
-                            contentDescription = "云表情 ${meme.id}",
+                            contentDescription = "表情包贴纸 ${meme.id}",
                             contentScale = ContentScale.Fit,
                             skipNetworkCheck = true,
                             modifier = Modifier.aspectRatio(1f).padding(8.dp)
                                 .background(ExtendedTheme.colors.background)
-                                .clickable(enabled = onCloudMemeClick != null) {
-                                    val selected = runCatching { ChatCloudMeme(meme.id, meme.imageUrl) }.getOrNull()
-                                    if (selected == null) {
-                                        Toast.makeText(context, "此表情缺少有效原图地址，请刷新后重试", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        onCloudMemeClick?.invoke(selected)
-                                    }
+                                .clickable(enabled = onSelect != null) {
+                                    val active = com.huanchengfly.tieba.post.utils.AccountUtil.currentAccount
+                                    if (active?.uid != uid || active?.bduss != bduss) return@clickable
+                                    onSelect?.invoke(meme)
                                 },
                         )
                     }
+                }
+            }
+        }
+        return
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(88.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f),
+        ) {
+            items(packageIds, key = { it }) { id ->
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(8.dp).clickable { selectedPackageId = id },
+                ) {
+                    Text("表情包", color = ExtendedTheme.colors.textSecondary, fontSize = 12.sp)
+                    Text("#$id", color = ExtendedTheme.colors.text, fontSize = 12.sp)
                 }
             }
         }
