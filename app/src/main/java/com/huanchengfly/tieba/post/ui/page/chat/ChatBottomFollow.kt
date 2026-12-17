@@ -2,6 +2,20 @@ package com.huanchengfly.tieba.post.ui.page.chat
 
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.FloatingActionButton
+import androidx.compose.material.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,7 +34,8 @@ internal fun FollowLatestChatMessage(
     listState: LazyListState,
     conversationId: Long,
     sendRequestId: Long,
-) {
+): () -> Unit {
+    val scope = rememberCoroutineScope()
     var following by rememberSaveable(conversationId) { mutableStateOf(true) }
     var userScrolling by remember(listState) { mutableStateOf(false) }
     var handledSendRequest by rememberSaveable(conversationId) { mutableStateOf(sendRequestId) }
@@ -65,6 +80,29 @@ internal fun FollowLatestChatMessage(
                 // 不排队播放动画；每次布局完成直接定位最新项。
                 listState.scrollToItem(0)
             }
+        }
+    }
+    return {
+        following = true
+        userScrolling = false
+        scope.launch { listState.scrollToItem(0) }
+        Unit
+    }
+}
+
+@Composable
+internal fun BoxScope.LatestMessagesButton(listState: LazyListState, onClick: () -> Unit) {
+    val visible by remember(listState) {
+        derivedStateOf { listState.canScrollBackward && !listState.isScrollInProgress }
+    }
+    if (visible) {
+        FloatingActionButton(
+            onClick = onClick,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp).size(48.dp),
+            backgroundColor = ExtendedTheme.colors.bottomBar,
+            contentColor = ExtendedTheme.colors.primary,
+        ) {
+            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "回到最新消息")
         }
     }
 }

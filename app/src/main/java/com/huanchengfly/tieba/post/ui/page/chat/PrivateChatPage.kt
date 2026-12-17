@@ -3,7 +3,12 @@ package com.huanchengfly.tieba.post.ui.page.chat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.Icon
+import androidx.compose.material.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.CircularProgressIndicator
 import androidx.compose.material.Text
@@ -76,7 +81,7 @@ fun PrivateChatPage(
     val sendRequestId by viewModel.uiState.collectPartialAsState(
         prop1 = PrivateChatUiState::sendRequestId, initial = 0L,
     )
-    FollowLatestChatMessage(listState, peerUid, sendRequestId)
+    val jumpToLatest = FollowLatestChatMessage(listState, peerUid, sendRequestId)
 
     // 可见时接收推送，回到页面立即补拉，5 秒轮询只作兜底。
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -129,7 +134,16 @@ fun PrivateChatPage(
             topBar = {
                 TitleCentredToolbar(
                     title = {
-                        Text(text = peerName.ifBlank { stringResource(id = R.string.title_private_chat) })
+                        Text(
+                            text = peerName.ifBlank { stringResource(id = R.string.title_private_chat) },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    actions = {
+                        if (peerUid > 0) IconButton(onClick = { navigateToUserProfile(navigator, peerUid) }) {
+                            Icon(Icons.Outlined.Person, "查看对方资料")
+                        }
                     },
                     navigationIcon = { BackNavigationIcon { navigator.navigateUp() } },
                 )
@@ -174,11 +188,15 @@ fun PrivateChatPage(
                     state = listState,
                     reverseLayout = true,
                 ) {
-                    items(
+                    itemsIndexed(
                         items = reversedMessages,
-                        key = { "${it.msgId}_${it.peerUid}" },
-                    ) { message ->
+                        key = { _, item -> "${item.msgId}_${item.peerUid}" },
+                    ) { index, message ->
+                        val older = reversedMessages.getOrNull(index + 1)
                         ChatMessageRow(
+                            previousTime = older?.msgTime,
+                            sameSender = older?.isSelf == message.isSelf,
+                            showSenderName = false,
                             text = message.content,
                             images = message.images,
                             isSelf = message.isSelf,
@@ -199,6 +217,14 @@ fun PrivateChatPage(
                     }
                 }
 
+                LatestMessagesButton(listState, jumpToLatest)
+                if (!isLoading && messages.isEmpty()) {
+                    Text(
+                        text = "还没有消息，打个招呼吧",
+                        modifier = Modifier.align(Alignment.Center),
+                        color = ExtendedTheme.colors.textSecondary,
+                    )
+                }
                 if (isLoading && messages.isEmpty()) {
                     CircularProgressIndicator(
                         modifier = Modifier.align(Alignment.Center),

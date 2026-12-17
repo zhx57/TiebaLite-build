@@ -15,6 +15,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import android.content.Intent
@@ -57,6 +61,12 @@ fun PrivateChatListPage(
         initial = persistentListOf(),
     )
     val lazyListState = rememberLazyListState()
+    var query by rememberSaveable { mutableStateOf("") }
+    val results = remember(query, sessions) {
+        sessions.filter {
+            it.peerName.contains(query.trim(), true) || it.lastMessage.contains(query.trim(), true)
+        }
+    }
 
     LaunchedEffect(Unit) {
         context.sendBroadcast(
@@ -83,7 +93,10 @@ fun PrivateChatListPage(
         contentPadding = PaddingValues(vertical = 4.dp),
         state = lazyListState,
     ) {
-        items(items = sessions, key = { it.peerUid }) { session ->
+        item(key = "private-search") {
+            ConversationSearch(query, "搜索联系人或最近一条消息", results.size) { query = it }
+        }
+        items(items = results, key = { it.peerUid }) { session ->
             Container {
                 Row(
                     modifier = Modifier
@@ -110,30 +123,31 @@ fun PrivateChatListPage(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text(
-                            text = session.peerName,
-                            style = MaterialTheme.typography.subtitle1,
-                            color = ExtendedTheme.colors.text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = session.peerName.ifBlank { session.peerUid.toString() },
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                style = MaterialTheme.typography.subtitle1,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ExtendedTheme.colors.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (session.lastTime > 0) {
+                                Text(
+                                    text = DateTimeUtils.getRelativeTimeString(context, session.lastTime),
+                                    style = MaterialTheme.typography.caption,
+                                    color = ExtendedTheme.colors.textSecondary,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                        }
                         Text(
                             text = session.lastMessage,
-                            style = MaterialTheme.typography.caption,
+                            style = MaterialTheme.typography.body2,
                             color = ExtendedTheme.colors.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (session.lastTime > 0) {
-                        Text(
-                            text = DateTimeUtils.getRelativeTimeString(
-                                LocalContext.current,
-                                session.lastTime
-                            ),
-                            style = MaterialTheme.typography.caption,
-                            color = ExtendedTheme.colors.textSecondary,
-                            fontSize = 11.sp,
                         )
                     }
                 }

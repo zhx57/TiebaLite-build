@@ -10,6 +10,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.ExperimentalMaterialApi
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
@@ -78,6 +83,10 @@ fun ChatRoomListPage(
         onRefresh = { viewModel.send(ChatRoomListUiIntent.Load(fid)) },
     )
     val lazyListState = rememberLazyListState()
+    var query by rememberSaveable(fid) { mutableStateOf("") }
+    val results = rooms.filter {
+        it.name.ifBlank { it.forumName }.contains(query.trim(), true) || it.announce.contains(query.trim(), true)
+    }
 
     ProvideNavigator(navigator = navigator) {
         MyScaffold(
@@ -103,7 +112,10 @@ fun ChatRoomListPage(
                 contentPadding = PaddingValues(vertical = 4.dp),
                 state = lazyListState,
             ) {
-                items(items = rooms, key = { it.roomId }) { room ->
+                item(key = "room-search") {
+                    ConversationSearch(query, "搜索聊天室或公告", results.size) { query = it }
+                }
+                items(items = results, key = { it.roomId }) { room ->
                     Container {
                         Row(
                             modifier = Modifier
@@ -132,13 +144,17 @@ fun ChatRoomListPage(
                             ) {
                                 Text(
                                     text = room.name.ifBlank { room.forumName },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontWeight = FontWeight.SemiBold,
                                     style = MaterialTheme.typography.subtitle1,
                                     color = ExtendedTheme.colors.text,
                                 )
                                 if (room.announce.isNotBlank()) {
                                     Text(
                                         text = room.announce,
-                                        style = MaterialTheme.typography.caption,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.body2,
                                         color = ExtendedTheme.colors.textSecondary,
                                         maxLines = 1,
                                     )
@@ -152,7 +168,7 @@ fun ChatRoomListPage(
                                     ),
                                     style = MaterialTheme.typography.caption,
                                     color = ExtendedTheme.colors.textSecondary,
-                                    fontSize = 12.sp,
+                                    fontSize = 12.sp, fontWeight = FontWeight.Medium,
                                 )
                             }
                         }

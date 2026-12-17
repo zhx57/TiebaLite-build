@@ -12,6 +12,11 @@ import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -48,12 +53,17 @@ fun ChatEntryPage(
         initial = persistentListOf(),
     )
     val lazyListState = rememberLazyListState()
+    var query by rememberSaveable { mutableStateOf("") }
+    val results = forums.filter { it.forumName.contains(query.trim(), ignoreCase = true) }
 
     MyLazyColumn(
         contentPadding = PaddingValues(vertical = 4.dp),
         state = lazyListState,
     ) {
-        items(items = forums, key = { it.forumId }) { forum ->
+        item(key = "forum-search") {
+            ConversationSearch(query, "搜索关注的贴吧", results.size) { query = it }
+        }
+        items(items = results, key = { it.forumId }) { forum ->
             Container {
                 Row(
                     modifier = Modifier
@@ -81,15 +91,20 @@ fun ChatEntryPage(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = forum.forumName,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = FontWeight.SemiBold,
                             style = MaterialTheme.typography.subtitle1,
                             color = ExtendedTheme.colors.text,
                         )
                         Text(
-                            text = "Lv.${forum.userLevel}",
+                            text = "查看聊天室",
                             style = MaterialTheme.typography.caption,
                             color = ExtendedTheme.colors.textSecondary,
                         )
                     }
+                    Text("Lv.${forum.userLevel}", color = ExtendedTheme.colors.primary,
+                        style = MaterialTheme.typography.caption, fontWeight = FontWeight.Bold)
                 }
             }
         }

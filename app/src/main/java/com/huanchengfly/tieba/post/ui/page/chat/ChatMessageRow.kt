@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -51,7 +53,9 @@ import com.huanchengfly.tieba.post.ui.widgets.compose.LongClickMenu
 import com.huanchengfly.tieba.post.ui.widgets.compose.NetworkImage
 import com.huanchengfly.tieba.post.ui.widgets.compose.rememberMenuState
 import com.huanchengfly.tieba.post.ui.widgets.compose.Sizes
-import com.huanchengfly.tieba.post.utils.DateTimeUtils
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.huanchengfly.tieba.post.utils.StringUtil
 import com.huanchengfly.tieba.post.utils.appPreferences
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -70,6 +74,9 @@ fun ChatMessageRow(
     senderName: String,
     avatarUrl: String,
     msgTime: Long,
+    previousTime: Long?,
+    sameSender: Boolean,
+    showSenderName: Boolean,
     sendState: SendState,
     onRetryClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -81,7 +88,10 @@ fun ChatMessageRow(
     val bubbleColor = if (isSelf) ExtendedTheme.colors.primary else ExtendedTheme.colors.chip
     val textColor = if (isSelf) ExtendedTheme.colors.onPrimary else ExtendedTheme.colors.onChip
     val hasImages = images.isNotEmpty()
-    val compact = LocalConfiguration.current.screenWidthDp < 360
+    val screenWidth = LocalConfiguration.current.screenWidthDp
+    val compact = screenWidth < 360
+    val grouping = messageGrouping(msgTime, previousTime, sameSender)
+    val grouped = grouping == MessageGrouping.CONTINUATION
     val context = LocalContext.current
     val copyMessage = {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -93,14 +103,34 @@ fun ChatMessageRow(
         else -> text.ifBlank { stringResource(id = R.string.text_chat_unsupported_message) }
     }
 
+    if (grouping == MessageGrouping.TIMESTAMP) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val pattern = android.text.format.DateFormat.getBestDateTimePattern(
+                Locale.getDefault(),
+                (if (android.text.format.DateUtils.isToday(msgTime)) "" else "yMMMd") +
+                    if (android.text.format.DateFormat.is24HourFormat(context)) "Hm" else "hm",
+            )
+            Text(
+                text = remember(msgTime, pattern, LocalConfiguration.current) {
+                    SimpleDateFormat(pattern, Locale.getDefault()).format(Date(msgTime))
+                },
+                modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
+                style = MaterialTheme.typography.caption,
+                color = ExtendedTheme.colors.textSecondary,
+            )
+        }
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = if (compact) 6.dp else 16.dp, vertical = 6.dp),
+            .padding(horizontal = if (compact) 6.dp else 12.dp)
+            .padding(top = if (grouped) 4.dp else 12.dp),
         horizontalArrangement = if (isSelf) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Top,
     ) {
-        if (!isSelf) {
+        if (!isSelf && grouped) {
+            Spacer(Modifier.width(48.dp))
+        } else if (!isSelf) {
             Box(
                 modifier = Modifier
                     .size(48.dp)
@@ -123,13 +153,13 @@ fun ChatMessageRow(
 
         Column(
             modifier = Modifier
-                .widthIn(max = 280.dp)
+                .widthIn(max = (screenWidth * 0.76f).dp.coerceAtMost(480.dp))
                 .padding(horizontal = if (compact) 4.dp else 8.dp),
             horizontalAlignment = if (isSelf) Alignment.End else Alignment.Start,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(
-                text = if (isSelf) stringResource(id = R.string.text_chat_me) else senderName,
+            if (showSenderName && !isSelf && !grouped) Text(
+                text = senderName,
                 style = MaterialTheme.typography.caption,
                 color = ExtendedTheme.colors.textSecondary,
                 fontSize = 12.sp,
@@ -160,36 +190,33 @@ fun ChatMessageRow(
                                 onRetryClick = onRetryClick,
                             )
                         }
-                        if (hasImages) {
-                            ChatMessageImages(
-                                images = images,
-                                isSelf = isSelf,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                        }
-                        if (!hasImages || text.isNotBlank()) {
-                            PbContentText(
-                                text = displayText,
-                                modifier = Modifier
-                                    .weight(1f, fill = false)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(bubbleColor)
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                color = textColor,
-                                style = MaterialTheme.typography.body2,
-                            )
+                        Column(
+                            modifier = Modifier.weight(1f, fill = false),
+                            horizontalAlignment = if (isSelf) Alignment.End else Alignment.Start,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (hasImages) ChatMessageImages(images, isSelf)
+                            if (!hasImages || text.isNotBlank()) {
+                                val shape = RoundedCornerShape(
+                                    topStart = if (!isSelf && !grouped) 5.dp else 18.dp,
+                                    topEnd = if (isSelf && !grouped) 5.dp else 18.dp,
+                                    bottomStart = 18.dp,
+                                    bottomEnd = 18.dp,
+                                )
+                                PbContentText(
+                                    text = displayText,
+                                    modifier = Modifier
+                                        .clip(shape)
+                                        .background(bubbleColor)
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    color = textColor,
+                                    style = MaterialTheme.typography.body1.copy(lineHeight = 23.sp),
+                                )
+                            }
                         }
                     }
                 },
             )
-            if (msgTime > 0 && sendState == SendState.SENT) {
-                Text(
-                    text = DateTimeUtils.getRelativeTimeString(LocalContext.current, msgTime),
-                    style = MaterialTheme.typography.caption,
-                    color = ExtendedTheme.colors.textSecondary,
-                    fontSize = 11.sp,
-                )
-            }
         }
     }
 }

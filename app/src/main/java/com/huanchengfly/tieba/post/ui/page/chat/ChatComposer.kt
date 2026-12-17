@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
 import androidx.compose.material.Icon
@@ -186,11 +189,18 @@ fun ChatComposer(
                         configuration.screenWidthDp < 360 -> 4.dp
                         else -> 12.dp
                     },
-                    vertical = 4.dp,
+                    vertical = 8.dp,
                 ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (configuration.screenWidthDp < 360) 0.dp else 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (configuration.screenWidthDp < 360) 0.dp else 4.dp),
         ) {
+            IconButton(onClick = onToggleEmoticonPanel, enabled = enabled, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    if (showEmoticonPanel) Icons.Outlined.Close else Icons.Outlined.EmojiEmotions,
+                    contentDescription = if (showEmoticonPanel) "收起表情" else "打开表情",
+                    tint = if (showEmoticonPanel) ExtendedTheme.colors.primary else ExtendedTheme.colors.textSecondary,
+                )
+            }
             val syncingText = remember { AtomicBoolean(false) }
             AndroidView(
                 factory = { context ->
@@ -208,7 +218,7 @@ fun ChatComposer(
                         setHintTextColor(placeholderColor)
                         setBackgroundColor(surfaceColor)
                         setHint(context.getString(R.string.tip_input_message))
-                        gravity = Gravity.TOP or Gravity.START
+                        gravity = Gravity.CENTER_VERTICAL or Gravity.START
                         inputType = InputType.TYPE_CLASS_TEXT or
                             InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                             InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -216,7 +226,9 @@ fun ChatComposer(
                         maxLines = maxInputLines
                         minLines = 1
                         textSize = 16f
-                        setPadding(16, 8, 16, 8)
+                        val horizontal = with(density) { 14.dp.roundToPx() }
+                        val vertical = with(density) { 9.dp.roundToPx() }
+                        setPadding(horizontal, vertical, horizontal, vertical)
                         setOnClickListener {
                             if (currentShowEmoticonPanel.value) {
                                 currentDismissEmoticonPanel.value()
@@ -276,9 +288,9 @@ fun ChatComposer(
                     editText.setHintTextColor(if (enabled) placeholderColor else disabledTextColor)
                     editText.setBackgroundColor(surfaceColor)
                 },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 46.dp).clip(RoundedCornerShape(22.dp)),
             )
-            Box {
+            if (onMentionClick != null || onRobotClick != null || robotCommandName != null) Box {
                 IconButton(
                     onClick = { menuExpanded = !menuExpanded },
                     modifier = Modifier.size(48.dp),
@@ -297,17 +309,6 @@ fun ChatComposer(
                         .heightIn(max = menuMaxHeight)
                         .background(ExtendedTheme.colors.menuBackground),
                 ) {
-                    DropdownMenuItem(onClick = {
-                        menuExpanded = false
-                        onToggleEmoticonPanel()
-                    }) {
-                        Icon(Icons.Outlined.EmojiEmotions, contentDescription = null, tint = ExtendedTheme.colors.text)
-                        Text(
-                            text = if (showEmoticonPanel) "关闭表情面板" else "打开表情面板",
-                            modifier = Modifier.padding(start = 12.dp),
-                            color = ExtendedTheme.colors.text,
-                        )
-                    }
                     if (onMentionClick != null) {
                         DropdownMenuItem(onClick = {
                             menuExpanded = false
@@ -342,16 +343,20 @@ fun ChatComposer(
                     }
                 }
             }
+            val canSend = enabled && value.text.isNotBlank()
             IconButton(
                 onClick = onSend,
-                modifier = Modifier.size(48.dp),
-                enabled = enabled && value.text.isNotBlank(),
+                modifier = Modifier.size(48.dp).background(
+                    if (canSend) ExtendedTheme.colors.primary else ExtendedTheme.colors.bottomBarSurface,
+                    CircleShape,
+                ),
+                enabled = canSend,
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.Send,
                     contentDescription = stringResource(id = R.string.btn_send),
-                    tint = if (enabled && value.text.isNotBlank()) {
-                        ExtendedTheme.colors.primary
+                    tint = if (canSend) {
+                        ExtendedTheme.colors.onPrimary
                     } else ExtendedTheme.colors.textDisabled,
                 )
             }

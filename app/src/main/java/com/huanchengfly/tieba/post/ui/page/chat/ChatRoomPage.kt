@@ -13,6 +13,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.Icon
+import androidx.compose.material.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AlternateEmail
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.AlertDialog
 import androidx.compose.material.CircularProgressIndicator
@@ -177,7 +183,7 @@ fun ChatRoomPage(
     // 倒序数据：index 0 是最新消息，贴在底部
     val reversedMessages = remember(messages) { messages.asReversed() }
 
-    FollowLatestChatMessage(listState, roomId, sendRequestId)
+    val jumpToLatest = FollowLatestChatMessage(listState, roomId, sendRequestId)
 
     // 首次 Load 已经负责当前页，仅在页面可见时按固定间隔触发后续轮询。
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -280,7 +286,16 @@ fun ChatRoomPage(
             topBar = {
                 TitleCentredToolbar(
                     title = {
-                        Text(text = roomName.ifBlank { stringResource(id = R.string.title_chat_rooms) })
+                        Text(
+                            text = roomName.ifBlank { stringResource(id = R.string.title_chat_rooms) },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    actions = {
+                        if (account != null) IconButton(onClick = { picker = "mention" }) {
+                            Icon(Icons.Outlined.AlternateEmail, "提及群成员")
+                        }
                     },
                     navigationIcon = { BackNavigationIcon { navigator.navigateUp() } },
                 )
@@ -372,11 +387,16 @@ fun ChatRoomPage(
                     state = listState,
                     reverseLayout = true,
                 ) {
-                    items(
+                    itemsIndexed(
                         items = reversedMessages,
-                        key = { "${it.msgId}_${it.senderUid}" },
-                    ) { message ->
+                        key = { _, item -> "${item.msgId}_${item.senderUid}" },
+                    ) { index, message ->
+                        val older = reversedMessages.getOrNull(index + 1)
                         ChatMessageRow(
+                            previousTime = older?.msgTime,
+                            sameSender = older != null && older.isSelf == message.isSelf &&
+                                (message.isSelf || message.senderUid > 0 && older.senderUid == message.senderUid),
+                            showSenderName = true,
                             text = message.text,
                             isSelf = message.isSelf,
                             senderName = message.senderName,
@@ -408,6 +428,7 @@ fun ChatRoomPage(
                     }
                 }
 
+                LatestMessagesButton(listState, jumpToLatest)
                 if (isLoadingMore) {
                     CircularProgressIndicator(
                         modifier = Modifier
