@@ -16,6 +16,8 @@ import androidx.compose.runtime.setValue
 import com.huanchengfly.tieba.post.arch.hiltViewModel
 import com.huanchengfly.tieba.post.ui.page.chat.ConversationsPage
 import com.huanchengfly.tieba.post.ui.page.chat.ConversationsViewModel
+import com.huanchengfly.tieba.post.repository.alertCount
+import com.huanchengfly.tieba.post.repository.rememberMutedChats
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -130,8 +132,9 @@ fun MainPage(
     val accountUid = account?.uid?.toLongOrNull() ?: 0L
     val conversationsViewModel: ConversationsViewModel = hiltViewModel()
     val conversationsState by conversationsViewModel.state.collectAsState()
+    val mutedChats = rememberMutedChats(accountUid)
     val chatUnreadCount = if (conversationsState.accountUid == accountUid) {
-        conversationsState.conversations.sumOf { it.unreadCount.coerceAtLeast(0).toLong() }
+        conversationsState.conversations.alertCount(accountUid, mutedChats)
     } else 0L
     LaunchedEffect(accountUid) { conversationsViewModel.bindAccount(accountUid) }
     val windowHeightSizeClass by rememberUpdatedState(newValue = windowSizeClass.heightSizeClass)

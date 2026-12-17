@@ -51,7 +51,7 @@ import com.huanchengfly.tieba.post.ui.widgets.compose.BackNavigationIcon
 import com.huanchengfly.tieba.post.ui.widgets.compose.ConfirmDialog
 import com.huanchengfly.tieba.post.ui.widgets.compose.MyLazyColumn
 import com.huanchengfly.tieba.post.ui.widgets.compose.MyScaffold
-import com.huanchengfly.tieba.post.ui.widgets.compose.TitleCentredToolbar
+import com.huanchengfly.tieba.post.ui.widgets.compose.Toolbar
 import com.huanchengfly.tieba.post.ui.widgets.compose.rememberDialogState
 import com.huanchengfly.tieba.post.utils.Emoticon
 import com.huanchengfly.tieba.post.utils.AccountUtil.LocalAccount
@@ -75,7 +75,10 @@ fun PrivateChatPage(
     viewModel: PrivateChatViewModel = pageViewModel(),
 ) {
     val context = LocalContext.current
-    val accountUid = LocalAccount.current?.uid?.toLongOrNull() ?: 0L
+    val account = LocalAccount.current
+    val accountUid = account?.uid?.toLongOrNull() ?: 0L
+    var quote by rememberSaveable(peerUid, accountUid) { mutableStateOf<String?>(null) }
+    var pendingQuote by rememberSaveable(peerUid, accountUid) { mutableStateOf<String?>(null) }
     val stateAccountUid by viewModel.uiState.collectPartialAsState(
         prop1 = PrivateChatUiState::accountUid, initial = 0L,
     )
@@ -121,6 +124,8 @@ fun PrivateChatPage(
     )
     LaunchedEffect(acceptedDraftId, failedDraftId, accountUid, stateAccountUid) {
         if (accountUid <= 0L || stateAccountUid != accountUid) return@LaunchedEffect
+        if (acceptedDraftId != null && (acceptedDraftId == draftId || acceptedDraftId == pendingId) &&
+            quote == pendingQuote) quote = null
         if (acceptedDraftId == draftId) {
             updateInput(TextFieldValue())
         } else if (pendingId != null && pendingId == acceptedDraftId) {
@@ -222,7 +227,7 @@ fun PrivateChatPage(
         MyScaffold(
             modifier = Modifier.fillMaxSize(),
             topBar = {
-                TitleCentredToolbar(
+                Toolbar(
                     title = {
                         Text(
                             text = peerName.ifBlank { stringResource(id = R.string.title_private_chat) },
@@ -231,6 +236,7 @@ fun PrivateChatPage(
                         )
                     },
                     actions = {
+                        ChatMuteButton(accountUid, "private", peerUid)
                         if (peerUid > 0) IconButton(onClick = { navigateToUserProfile(navigator, peerUid) }) {
                             Icon(Icons.Outlined.Person, "查看对方资料")
                         }
@@ -243,13 +249,16 @@ fun PrivateChatPage(
                     value = input,
                     enabled = accountUid > 0 && accountUid == stateAccountUid,
                     submitting = pendingId != null,
+                    quote = quote,
+                    onCancelQuote = { quote = null },
                     onValueChange = { updateInput(it) },
                     onSend = {
-                        val text = input.text.trim()
+                        val text = withReply(quote, input.text.trim())
                         if (text.isNotEmpty() && pendingId == null && accountUid > 0 && accountUid == stateAccountUid) {
                             draftId = java.util.UUID.randomUUID().toString()
                             pendingId = draftId
                             pendingText = input.text
+                            pendingQuote = quote
                             viewModel.send(PrivateChatUiIntent.Send(peerUid, text, draftId = draftId, accountUid = accountUid))
                         }
                     },
@@ -288,6 +297,12 @@ fun PrivateChatPage(
                     ) { index, message ->
                         val older = reversedMessages.getOrNull(index + 1)
                         ChatMessageRow(
+                            onReply = { excerpt ->
+                                val author = if (message.isSelf) account?.nameShow.orEmpty().ifBlank { account?.name.orEmpty() }
+                                    else message.peerName.ifBlank { peerName }
+                                quote = replyPreview(author, excerpt)
+                                showEmoticonPanel = false
+                            },
                             previousTime = older?.msgTime,
                             sameSender = older?.isSelf == message.isSelf,
                             showSenderName = false,

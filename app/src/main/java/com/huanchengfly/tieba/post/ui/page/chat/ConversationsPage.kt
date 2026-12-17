@@ -3,6 +3,16 @@ package com.huanchengfly.tieba.post.ui.page.chat
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.MarkChatUnread
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.huanchengfly.tieba.post.repository.muteKey
+import com.huanchengfly.tieba.post.repository.rememberMutedChats
+import com.huanchengfly.tieba.post.repository.toggleChatMute
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -96,7 +106,18 @@ fun ConversationsPage(
     val state by viewModel.state.collectAsState()
     val conversations = if (state.accountUid == accountUid) state.conversations else emptyList()
     var query by remember(accountUid) { mutableStateOf("") }
-    val results = conversations.filter { it.name.contains(query.trim(), true) || it.summary.contains(query.trim(), true) }
+    val muted = rememberMutedChats(accountUid)
+    val context = LocalContext.current
+    var filter by rememberSaveable(accountUid) { mutableStateOf(0) }
+    val results = conversations.filter {
+        val matches = when (filter) {
+            1 -> it.unreadCount > 0
+            2 -> it.kind == "group"
+            3 -> it.kind == "private"
+            else -> true
+        }
+        matches && (it.name.contains(query.trim(), true) || it.summary.contains(query.trim(), true))
+    }
     val loading = accountUid > 0L && (state.accountUid != accountUid || state.loading)
     val error = state.error.takeIf { state.accountUid == accountUid }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -136,6 +157,32 @@ fun ConversationsPage(
             onRefresh = { viewModel.retry(accountUid) },
         ) {
             MyLazyColumn(contentPadding = PaddingValues(vertical = 4.dp), modifier = Modifier.fillMaxSize().padding(padding)) {
+                item(key = "conversation-search") {
+                    ConversationSearch(query, "搜索会话或最近一条消息", results.size) { query = it }
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val icons = listOf(Icons.Outlined.ChatBubbleOutline, Icons.Outlined.MarkChatUnread,
+                            Icons.Outlined.Group, Icons.Outlined.Person)
+                        listOf("全部", "未读", "群聊", "私信").forEachIndexed { index, label ->
+                            val selected = filter == index
+                            val colors = ExtendedTheme.colors
+                            val tint = if (selected) colors.onPrimary else colors.textSecondary
+                            Row(
+                                Modifier.clip(CircleShape)
+                                    .background(if (selected) colors.primary else colors.bottomBarSurface)
+                                    .selectable(selected = selected, onClick = { filter = index })
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(icons[index], null, Modifier.size(16.dp), tint)
+                                Text(label, color = tint, style = MaterialTheme.typography.body2)
+                            }
+                        }
+                    }
+                }
                 if (loading && conversations.isEmpty()) {
                     item(key = "loading") {
                         Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -161,12 +208,23 @@ fun ConversationsPage(
                         }
                     }
                 }
-                item(key = "conversation-search") {
-                    ConversationSearch(query, "搜索会话或最近一条消息", results.size) { query = it }
+                if (conversations.isNotEmpty() && results.isEmpty() && query.isBlank()) {
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                            Text(when (filter) {
+                                1 -> "消息都看完了"
+                                2 -> "暂无群聊"
+                                else -> "暂无私信"
+                            }, color = ExtendedTheme.colors.textSecondary)
+                        }
+                    }
                 }
                 items(results, key = { "${it.kind}:${it.conversationId}" }) { conversation ->
+                    val key = muteKey(conversation.kind, conversation.conversationId)
                     ConversationRow(
                         conversation = conversation,
+                        muted = key in muted,
+                        onMute = { context.toggleChatMute(accountUid, key) },
                         onOpen = {
                             when (conversation.kind) {
                                 "group" -> navigator.navigate(ChatRoomPageDestination(
@@ -195,6 +253,8 @@ fun ConversationsPage(
 @Composable
 private fun ConversationRow(
     conversation: ChatConversation,
+    muted: Boolean,
+    onMute: () -> Unit,
     onOpen: () -> Unit,
     onPin: () -> Unit,
     onHide: () -> Unit,
@@ -204,6 +264,7 @@ private fun ConversationRow(
         Box {
             Row(
                 Modifier.fillMaxWidth()
+                    .background(ExtendedTheme.colors.primary.copy(alpha = if (conversation.pinned) 0.06f else 0f))
                     .combinedClickable(onClick = onOpen, onLongClickLabel = "管理会话", onLongClick = { menuOpen = true })
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -219,7 +280,7 @@ private fun ConversationRow(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        conversation.summary.ifBlank { if (conversation.kind == "group") "群聊" else "私信" },
+                        splitReply(conversation.summary).second.ifBlank { if (conversation.kind == "group") "群聊" else "私信" },
                         style = MaterialTheme.typography.body2,
                         color = ExtendedTheme.colors.textSecondary,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -231,18 +292,25 @@ private fun ConversationRow(
                         style = MaterialTheme.typography.caption, color = ExtendedTheme.colors.textSecondary,
                     )
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (muted) Icon(Icons.Outlined.NotificationsOff, "已免打扰", Modifier.size(16.dp),
+                            tint = ExtendedTheme.colors.textSecondary)
                         if (conversation.pinned) Icon(Icons.Outlined.PushPin, "已置顶", Modifier.size(16.dp),
                             tint = ExtendedTheme.colors.textSecondary)
                         if (conversation.unreadCount > 0) Text(
                             if (conversation.unreadCount > 99) "99+" else conversation.unreadCount.toString(),
-                            modifier = Modifier.background(ExtendedTheme.colors.primary, CircleShape)
+                            modifier = Modifier.background(if (muted) ExtendedTheme.colors.bottomBarSurface else ExtendedTheme.colors.primary, CircleShape)
                                 .padding(horizontal = 7.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.caption, color = ExtendedTheme.colors.onPrimary,
+                            style = MaterialTheme.typography.caption,
+                            color = if (muted) ExtendedTheme.colors.textSecondary else ExtendedTheme.colors.onPrimary,
                         )
                     }
                 }
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(onClick = { menuOpen = false; onMute() }) {
+                    Icon(if (muted) Icons.Outlined.Notifications else Icons.Outlined.NotificationsOff, null)
+                    Text(if (muted) "取消免打扰" else "消息免打扰", Modifier.padding(start = 12.dp))
+                }
                 DropdownMenuItem(onClick = { menuOpen = false; onPin() }) {
                     Icon(Icons.Outlined.PushPin, null)
                     Text(if (conversation.pinned) "取消置顶" else "置顶", Modifier.padding(start = 12.dp))
@@ -253,6 +321,22 @@ private fun ConversationRow(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun ChatMuteButton(account: Long, kind: String, id: Long) {
+    if (account <= 0 || id <= 0) return
+    val context = LocalContext.current
+    val key = muteKey(kind, id)
+    val muted = key in rememberMutedChats(account)
+    IconButton(onClick = {
+        context.toggleChatMute(account, key)
+        android.widget.Toast.makeText(context, if (muted) "已恢复消息提醒" else "已开启消息免打扰",
+            android.widget.Toast.LENGTH_SHORT).show()
+    }) {
+        Icon(if (muted) Icons.Outlined.NotificationsOff else Icons.Outlined.Notifications,
+            if (muted) "取消免打扰" else "消息免打扰")
     }
 }
 

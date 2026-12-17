@@ -62,7 +62,7 @@ import com.huanchengfly.tieba.post.ui.widgets.compose.BackNavigationIcon
 import com.huanchengfly.tieba.post.ui.widgets.compose.ConfirmDialog
 import com.huanchengfly.tieba.post.ui.widgets.compose.MyLazyColumn
 import com.huanchengfly.tieba.post.ui.widgets.compose.MyScaffold
-import com.huanchengfly.tieba.post.ui.widgets.compose.TitleCentredToolbar
+import com.huanchengfly.tieba.post.ui.widgets.compose.Toolbar
 import com.huanchengfly.tieba.post.ui.widgets.compose.rememberDialogState
 import com.huanchengfly.tieba.post.utils.AccountUtil.LocalAccount
 import com.huanchengfly.tieba.post.utils.CuidUtils
@@ -148,6 +148,8 @@ fun ChatRoomPage(
     }
     var pendingDraftId by rememberSaveable(roomId, accountUid) { mutableStateOf<String?>(null) }
     var pendingDraftText by rememberSaveable(roomId, accountUid) { mutableStateOf("") }
+    var quote by rememberSaveable(roomId, accountUid) { mutableStateOf<String?>(null) }
+    var pendingQuote by rememberSaveable(roomId, accountUid) { mutableStateOf<String?>(null) }
     val composerEnabled = chatState.ready && chatState.accountUid == accountUid &&
         chatState.roomId == roomId && accountUid > 0
     var photoSession by rememberSaveable { mutableStateOf<String?>(null) }
@@ -190,6 +192,7 @@ fun ChatRoomPage(
     LaunchedEffect(chatState.completedDraftId, chatState.sessionToken, chatState.ready) {
         if (pendingDraftId != null && pendingDraftId == chatState.completedDraftId && chatState.accountUid == accountUid &&
             chatState.roomId == roomId) {
+            if (chatState.draftPersisted && quote == pendingQuote) quote = null
             if (chatState.draftPersisted && input.text.startsWith(pendingDraftText)) {
                 input = input.afterPersisting(pendingDraftText)
                 mentions = emptyList()
@@ -365,7 +368,7 @@ fun ChatRoomPage(
         MyScaffold(
             modifier = Modifier.fillMaxSize(),
             topBar = {
-                TitleCentredToolbar(
+                Toolbar(
                     title = {
                         Text(
                             text = roomName.ifBlank { stringResource(id = R.string.title_chat_rooms) },
@@ -374,6 +377,7 @@ fun ChatRoomPage(
                         )
                     },
                     actions = {
+                        ChatMuteButton(accountUid, "group", roomId)
                         if (account != null) IconButton(onClick = { picker = "mention" }) {
                             Icon(Icons.Outlined.AlternateEmail, "提及群成员")
                         }
@@ -388,6 +392,8 @@ fun ChatRoomPage(
                             value = input,
                             enabled = composerEnabled,
                             submitting = pendingDraftId != null,
+                            quote = quote,
+                            onCancelQuote = { quote = null },
                             onValueChange = { value ->
                                 val insertedAt = value.composition == null &&
                                     value.text.length > input.text.length &&
@@ -397,11 +403,12 @@ fun ChatRoomPage(
                                 if (insertedAt) picker = "mention"
                             },
                             onSend = {
-                                val text = input.text.trim()
+                                val text = withReply(quote, input.text.trim())
                                 if (text.isNotEmpty() && canSend() && pendingDraftId == null) {
                                     val draftId = java.util.UUID.randomUUID().toString()
                                     pendingDraftId = draftId
                                     pendingDraftText = input.text
+                                    pendingQuote = quote
                                     viewModel.send(
                                         ChatRoomUiIntent.Send(
                                             roomId = roomId,
@@ -481,6 +488,12 @@ fun ChatRoomPage(
                     ) { index, message ->
                         val older = reversedMessages.getOrNull(index + 1)
                         ChatMessageRow(
+                            onReply = { excerpt ->
+                                val author = if (message.isSelf) account?.nameShow.orEmpty().ifBlank { account?.name.orEmpty() }
+                                    else message.senderName
+                                quote = replyPreview(author, excerpt)
+                                showEmoticonPanel = false
+                            },
                             previousTime = older?.msgTime,
                             sameSender = older != null && older.isSelf == message.isSelf &&
                                 (message.isSelf || message.senderUid > 0 && older.senderUid == message.senderUid),

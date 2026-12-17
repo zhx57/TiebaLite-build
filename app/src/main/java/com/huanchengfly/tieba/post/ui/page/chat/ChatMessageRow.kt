@@ -34,6 +34,8 @@ import androidx.compose.material.ExperimentalMaterialApi
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Reply
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -104,6 +106,7 @@ fun ChatMessageRow(
     showSenderName: Boolean,
     sendState: SendState,
     onRetryClick: () -> Unit,
+    onReply: (String) -> Unit,
     modifier: Modifier = Modifier,
     images: List<String> = emptyList(),
     transportAccepted: Boolean = false,
@@ -152,7 +155,15 @@ fun ChatMessageRow(
         else -> stringResource(id = R.string.text_chat_unsupported_message)
     }
 
-    val annotatedText = remember(displayText) { annotateChatLinks(displayText) }
+    val (quoted, body) = remember(displayText) { splitReply(displayText) }
+    val annotatedText = remember(body) { annotateChatLinks(body) }
+    val reply = {
+        onReply(when {
+            voiceUrl != null -> "[语音]"
+            hasImages && text.isBlank() -> "[图片]"
+            else -> body
+        })
+    }
     Column {
     if (grouping == MessageGrouping.TIMESTAMP) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -217,15 +228,23 @@ fun ChatMessageRow(
             )
             val menuState = rememberMenuState()
             LongClickMenu(
-                enabled = text.isNotBlank(),
+                enabled = true,
                 menuState = menuState,
                 menuContent = {
+                    DropdownMenuItem(onClick = {
+                        menuState.expanded = false
+                        reply()
+                    }) {
+                        Icon(Icons.AutoMirrored.Outlined.Reply, null)
+                        Text("引用回复", Modifier.padding(start = 12.dp))
+                    }
                     if (text.isNotBlank()) {
                         DropdownMenuItem(onClick = {
                             copyMessage()
                             menuState.expanded = false
                         }) {
-                            Text(stringResource(R.string.chat_message_copy))
+                            Icon(Icons.Outlined.ContentCopy, null)
+                            Text(stringResource(R.string.chat_message_copy), Modifier.padding(start = 12.dp))
                         }
                     }
                 },
@@ -246,7 +265,8 @@ fun ChatMessageRow(
                             horizontalAlignment = if (isSelf) Alignment.End else Alignment.Start,
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            if (hasImages) ChatMessageImages(images, isSelf)
+                            if (quoted != null) ReplyCard(quoted)
+                            if (hasImages) ChatMessageImages(images, isSelf, onReply = { onReply("[图片]") })
                             if (voiceUrl != null) {
                                 VoicePlayer(url = voiceUrl, duration = voiceDurationMs)
                             } else if (!hasImages || text.isNotBlank()) {
@@ -303,6 +323,7 @@ internal fun annotateChatLinks(text: String): AnnotatedString = buildAnnotatedSt
 private fun ChatMessageImages(
     images: List<String>,
     isSelf: Boolean,
+    onReply: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -375,6 +396,7 @@ private fun ChatMessageImages(
                     )
                     CloudMemeImageMenu(
                         expanded = menuExpanded,
+                        onReply = onReply,
                         isCollecting = collector.isCollecting(url),
                         onDismiss = { menuExpanded = false },
                         onCollect = { collector.collect(url) },

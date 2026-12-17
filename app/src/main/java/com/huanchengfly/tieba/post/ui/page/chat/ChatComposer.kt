@@ -104,6 +104,8 @@ fun ChatComposer(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     submitting: Boolean = false,
+    quote: String? = null,
+    onCancelQuote: () -> Unit = {},
     onMentionClick: (() -> Unit)? = null,
     onRobotClick: (() -> Unit)? = null,
     onDismissEmoticonPanel: () -> Unit = {},
@@ -176,6 +178,13 @@ fun ChatComposer(
     val disabledTextColor = ExtendedTheme.colors.textDisabled.toArgb()
     val surfaceColor = ExtendedTheme.colors.bottomBarSurface.toArgb()
     val placeholderColor = ExtendedTheme.colors.textSecondary.toArgb()
+    var editor by remember { mutableStateOf<UndoableEditText?>(null) }
+    LaunchedEffect(quote, editor) {
+        if (quote != null && enabled) {
+            editor?.requestFocus()
+            keyboardController?.show()
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -220,6 +229,9 @@ fun ChatComposer(
             .navigationBarsPadding()
             .then(if (showEmoticonPanel) Modifier else Modifier.imePadding())
     ) {
+        if (quote != null) {
+            ReplyCard(quote, Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp), onCancelQuote)
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -255,6 +267,7 @@ fun ChatComposer(
                             }
                         }
                     }.apply {
+                        editor = this
                         setTextColor(textColor)
                         setHintTextColor(placeholderColor)
                         setBackgroundColor(surfaceColor)

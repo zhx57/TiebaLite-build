@@ -19,6 +19,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -325,29 +330,38 @@ fun NavigationRail(
                         navigationItem.onClick?.invoke()
                     },
                     icon = {
-                        Box {
+                        val selected = index == currentPosition
+                        val pill = animateColorAsState(
+                            if (selected) ExtendedTheme.colors.primary.copy(alpha = 0.14f) else Color.Transparent,
+                            label = "navigation-indicator",
+                        )
+                        Box(Modifier.size(48.dp, 28.dp).background(pill.value, CircleShape),
+                            contentAlignment = Alignment.Center) {
                             Icon(
                                 painter = rememberAnimatedVectorPainter(
                                     animatedImageVector = navigationItem.icon(),
                                     atEnd = index == currentPosition
                                 ),
                                 contentDescription = navigationItem.title(index == currentPosition),
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(22.dp),
                             )
                             if (navigationItem.badge) {
                                 Text(
                                     textAlign = TextAlign.Center,
                                     fontSize = 10.sp,
                                     color = White,
-                                    text = navigationItem.badgeText ?: "",
+                                    text = navigationItem.badgeText?.let { if (it.length > 2) "99+" else it }.orEmpty(),
                                     modifier = Modifier
-                                        .size(14.dp)
-                                        .clip(CircleShape)
                                         .align(Alignment.TopEnd)
+                                        .offset(x = 4.dp, y = (-3).dp)
+                                        .widthIn(min = 16.dp)
+                                        .clip(CircleShape)
                                         .background(
                                             color = MaterialTheme.colors.secondary,
                                             shape = CircleShape
-                                        ),
+                                        ).padding(horizontal = 4.dp),
+                                    lineHeight = 16.sp,
+                                    maxLines = 1,
                                 )
                             }
                         }
@@ -399,7 +413,12 @@ fun BottomNavigation(
                         navigationItem.onClick?.invoke()
                     },
                     icon = {
-                        Box {
+                        val pill = animateColorAsState(
+                            if (index == currentPosition) themeColors.primary.copy(alpha = 0.14f) else Color.Transparent,
+                            label = "bottom-indicator",
+                        )
+                        Box(Modifier.size(48.dp, 28.dp).background(pill.value, CircleShape),
+                            contentAlignment = Alignment.Center) {
                             Icon(
                                 painter = rememberAnimatedVectorPainter(
                                     animatedImageVector = navigationItem.icon(),
@@ -412,23 +431,28 @@ fun BottomNavigation(
                                 Text(
                                     textAlign = TextAlign.Center,
                                     fontSize = 10.sp,
-                                    color = White,
-                                    text = navigationItem.badgeText ?: "",
+                                    color = MaterialTheme.colors.onError,
+                                    lineHeight = 16.sp,
+                                    maxLines = 1,
+                                    text = navigationItem.badgeText?.let { if (it.length > 2) "99+" else it }.orEmpty(),
                                     modifier = Modifier
-                                        .size(14.dp)
-                                        .clip(CircleShape)
                                         .align(Alignment.TopEnd)
-                                        .background(
-                                            color = MaterialTheme.colors.secondary,
-                                            shape = CircleShape
-                                        ),
+                                        .offset(x = 4.dp, y = (-3).dp)
+                                        .widthIn(min = 16.dp)
+                                        .background(MaterialTheme.colors.error, CircleShape)
+                                        .padding(horizontal = 4.dp),
                                 )
                             }
                         }
                     },
-                    selectedContentColor = MaterialTheme.colors.secondary,
+                    label = {
+                        Text(navigationItem.title(index == currentPosition), maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, fontSize = 11.sp,
+                            fontWeight = if (index == currentPosition) FontWeight.SemiBold else FontWeight.Normal)
+                    },
+                    selectedContentColor = themeColors.primary,
                     unselectedContentColor = themeColors.unselected,
-                    alwaysShowLabel = false
+                    alwaysShowLabel = true
                 )
             }
         }

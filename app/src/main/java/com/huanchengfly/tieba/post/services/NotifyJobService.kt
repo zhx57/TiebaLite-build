@@ -21,6 +21,8 @@ import com.huanchengfly.tieba.post.repository.ChatHistoryEntryPoint
 import com.huanchengfly.tieba.post.repository.ChatHistoryRepository
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.flow.first
+import com.huanchengfly.tieba.post.repository.alertCount
+import com.huanchengfly.tieba.post.repository.mutedChats
 import com.huanchengfly.tieba.post.api.models.MsgBean
 import com.huanchengfly.tieba.post.pendingIntentFlagImmutable
 import com.huanchengfly.tieba.post.ui.common.theme.utils.ThemeUtils
@@ -259,7 +261,7 @@ class NotifyJobService : JobService() {
                     AccountUtil.getBduss().orEmpty() != accountToken
                 ) return
                 val incoming = history.observeConversations(accountUid).first()
-                    .sumOf { it.unreadCount.toLong() }.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+                    .alertCount(accountUid, context.mutedChats(accountUid)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                 context.sendBroadcast(
                     Intent(ACTION_NEW_MESSAGE)
                         .setPackage(context.packageName)

@@ -278,12 +278,19 @@ internal fun CloudMemeImageMenu(
     expanded: Boolean,
     isCollecting: Boolean,
     onDismiss: () -> Unit,
+    onReply: (() -> Unit)? = null,
     onCollect: () -> Unit,
 ) {
     androidx.compose.material.DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
     ) {
+        if (onReply != null) androidx.compose.material.DropdownMenuItem(onClick = {
+            onDismiss()
+            onReply()
+        }) {
+            androidx.compose.material.Text("引用回复")
+        }
         androidx.compose.material.DropdownMenuItem(
             enabled = !isCollecting,
             onClick = {
