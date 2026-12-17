@@ -235,11 +235,11 @@ class PrivateChatViewModel @Inject constructor(private val history: ChatHistoryR
                     businessType = if (hasImage) 2 else 1),
             )
             persist(account, intent.peerUid, message)
-            if (current(account, intent.peerUid)) emit(PrivateChatPartialChange.Send.Accepted(account.uid, intent.peerUid, intent.draftId))
+            if (active(account)) emit(PrivateChatPartialChange.Send.Accepted(account.uid, intent.peerUid, intent.draftId))
             transmit(account, intent.peerUid, message) { emit(it) }
         }.catch {
             if (it is CancellationException) throw it
-            emit(PrivateChatPartialChange.Send.Failure(0L, it))
+            emit(PrivateChatPartialChange.Send.Failure(0L, it, intent.accountUid, intent.peerUid, intent.draftId))
         }
 
         private fun resend(intent: PrivateChatUiIntent.Resend): Flow<PrivateChatPartialChange> = flow {
@@ -429,7 +429,9 @@ sealed interface PrivateChatPartialChange : PartialChange<PrivateChatUiState> {
             is Success -> if (accountUid != 0L || (oldState.accountUid > 0L && message.senderUid != oldState.accountUid) ||
                 (oldState.peerUid > 0L && message.conversationUid != oldState.peerUid)) oldState else oldState.copy(
                 messages = mergeIntoState(oldState.messages.filterNot { it.msgId == pendingId }, listOf(message)))
-            is Failure -> if (accountUid != 0L) oldState else oldState.copy(messages = oldState.messages.map {
+            is Failure -> if (draftId != null && oldState.accepts(accountUid, peerUid)) {
+                oldState.copy(failedDraftId = draftId)
+            } else if (accountUid != 0L) oldState else oldState.copy(messages = oldState.messages.map {
                 if (it.msgId == pendingId) it.copy(sendState = SendState.FAILED) else it
             }.toImmutableList())
         }
@@ -439,7 +441,8 @@ sealed interface PrivateChatPartialChange : PartialChange<PrivateChatUiState> {
         data class Prepared(val pendingId: Long, val cloudMeme: ChatCloudMeme?, val record: ChatWsMessage? = null,
             val accountUid: Long = 0L, val peerUid: Long = 0L) : Send()
         data class Success(val pendingId: Long, val message: ChatWsMessage, val accountUid: Long = 0L, val peerUid: Long = 0L) : Send()
-        data class Failure(val pendingId: Long, val error: Throwable, val accountUid: Long = 0L, val peerUid: Long = 0L) : Send()
+        data class Failure(val pendingId: Long, val error: Throwable, val accountUid: Long = 0L, val peerUid: Long = 0L,
+            val draftId: String? = null) : Send()
     }
 }
 
@@ -448,6 +451,6 @@ private fun PrivateChatUiState.accepts(account: Long, peer: Long) = (account == 
 @Immutable
 data class PrivateChatUiState(val sendRequestId: Long = 0L, val isLoading: Boolean = true,
     val messages: ImmutableList<ChatWsMessage> = persistentListOf(), val accountUid: Long = 0L, val peerUid: Long = 0L,
-    val historyLimit: Int = 60, val acceptedDraftId: String? = null) : UiState
+    val historyLimit: Int = 60, val acceptedDraftId: String? = null, val failedDraftId: String? = null) : UiState
 
 sealed interface PrivateChatUiEvent : UiEvent

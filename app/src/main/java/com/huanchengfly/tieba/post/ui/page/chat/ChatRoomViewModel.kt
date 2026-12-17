@@ -134,7 +134,7 @@ class ChatRoomViewModel @Inject constructor(
                             }
                             history.reopenConversation(intent.accountUid, "group", intent.roomId)
                             history.upsertConversation(intent.accountUid, "group", intent.roomId,
-                                name = intent.roomName, forumId = intent.forumId)
+                                name = intent.roomName, forumId = intent.forumId, avatar = intent.roomAvatar)
                             val cached = history.loadGroup(intent.accountUid, intent.roomId, limit)
                             publish(token, ChatRoomPartialChange.LocalSnapshot(cached.toImmutableList()))
                             if (visible) history.markRead(intent.accountUid, "group", intent.roomId)
@@ -364,6 +364,7 @@ sealed interface ChatRoomUiIntent : UiIntent {
         val roomName: String = "",
         val forumId: Long = 0L,
         val accountBduss: String = "",
+        val roomAvatar: String = "",
     ) : ChatRoomUiIntent {
         override fun toString() = "Load(roomId=$roomId, accountUid=$accountUid)"
     }

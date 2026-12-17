@@ -34,6 +34,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
+internal suspend fun subscribedRoomAvatars(roomIds: Set<Long>): Map<Long, String> =
+    withContext(Dispatchers.IO) {
+        ChatRoomListApi.fetchSubscriptionRooms()
+            .filter { it.roomId in roomIds && it.avatar.isNotBlank() }
+            .associate { it.roomId to it.avatar }
+    }
+
 /**
  * 吧群列表接口。
  *
@@ -166,7 +173,7 @@ object ChatRoomListApi {
         emit(RoomListUpdate(rooms, isComplete = true, error = error, failedCount = failedCount))
     }.flowOn(Dispatchers.IO)
 
-    private suspend fun fetchSubscriptionRooms(): List<ChatRoom> = postForm(
+    internal suspend fun fetchSubscriptionRooms(): List<ChatRoom> = postForm(
         SUBSCRIPTION_PATH,
         linkedMapOf("call_from" to "message_tab", "chatroom_new_msg" to ""),
     ).let(::parseSubscriptionRooms)
@@ -339,7 +346,8 @@ object ChatRoomListApi {
                 forumId = info.optString("forum_id").toLongOrNull()?.takeIf { it > 0 } ?: fid,
                 forumName = info.optString("forum_name"),
                 name = info.optString("name"),
-                avatar = info.optString("avatar"),
+                avatar = info.optString("avatar").takeUnless { it.isBlank() || it == "null" }
+                    ?: room.optString("avatar").takeUnless { it == "null" }.orEmpty(),
                 discussNum = info.optString("discuss_num").toIntOrNull() ?: 0,
                 unreadNum = info.optString("unread_num").toIntOrNull() ?: 0,
                 announce = room.optJSONObject("msg_info")

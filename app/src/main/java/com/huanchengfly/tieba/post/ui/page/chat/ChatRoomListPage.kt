@@ -135,6 +135,7 @@ fun ChatRoomListPage(
                                     navigator.navigate(
                                         ChatRoomPageDestination(
                                             roomId = room.roomId,
+                                            roomAvatar = room.avatar,
                                             roomName = room.name.ifBlank { forumName },
                                             fid = room.forumId,
                                         )
@@ -144,11 +145,7 @@ fun ChatRoomListPage(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Avatar(
-                                data = StringUtil.getAvatarUrl(room.avatar),
-                                size = Sizes.Medium,
-                                contentDescription = null,
-                            )
+                            ConversationAvatar(room.avatar, true)
                             Column(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),

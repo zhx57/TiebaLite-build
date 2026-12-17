@@ -104,17 +104,31 @@ fun PrivateChatPage(
         mutableStateOf(TextFieldValue(drafts[draftKey].orEmpty()))
     }
     var draftId by rememberSaveable(peerUid, accountUid) { mutableStateOf(java.util.UUID.randomUUID().toString()) }
+    var pendingId by remember(peerUid, accountUid) { mutableStateOf<String?>(null) }
+    var pendingText by remember(peerUid, accountUid) { mutableStateOf("") }
     fun updateInput(value: TextFieldValue) {
+        val changed = value.text != input.text
         input = value
+        if (!changed) return
         drafts = HashMap(drafts).apply { put(draftKey, value.text) }
         draftId = java.util.UUID.randomUUID().toString()
     }
     val acceptedDraftId by viewModel.uiState.collectPartialAsState(
         prop1 = PrivateChatUiState::acceptedDraftId, initial = null,
     )
-    LaunchedEffect(acceptedDraftId, accountUid, stateAccountUid) {
-        if (accountUid > 0L && stateAccountUid == accountUid && acceptedDraftId == draftId) {
+    val failedDraftId by viewModel.uiState.collectPartialAsState(
+        prop1 = PrivateChatUiState::failedDraftId, initial = null,
+    )
+    LaunchedEffect(acceptedDraftId, failedDraftId, accountUid, stateAccountUid) {
+        if (accountUid <= 0L || stateAccountUid != accountUid) return@LaunchedEffect
+        if (acceptedDraftId == draftId) {
             updateInput(TextFieldValue())
+        } else if (pendingId != null && pendingId == acceptedDraftId) {
+            updateInput(input.afterPersisting(pendingText))
+        }
+        if (pendingId != null && (pendingId == acceptedDraftId || pendingId == failedDraftId)) {
+            pendingId = null
+            pendingText = ""
         }
     }
     var showEmoticonPanel by remember { mutableStateOf(false) }
@@ -227,10 +241,15 @@ fun PrivateChatPage(
             bottomBar = {
                 ChatComposer(
                     value = input,
+                    enabled = accountUid > 0 && accountUid == stateAccountUid,
+                    submitting = pendingId != null,
                     onValueChange = { updateInput(it) },
                     onSend = {
                         val text = input.text.trim()
-                        if (text.isNotEmpty()) {
+                        if (text.isNotEmpty() && pendingId == null && accountUid > 0 && accountUid == stateAccountUid) {
+                            draftId = java.util.UUID.randomUUID().toString()
+                            pendingId = draftId
+                            pendingText = input.text
                             viewModel.send(PrivateChatUiIntent.Send(peerUid, text, draftId = draftId, accountUid = accountUid))
                         }
                     },

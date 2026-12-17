@@ -1,8 +1,8 @@
 package com.huanchengfly.tieba.post.ui.page.user
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -402,7 +402,7 @@ private fun UserProfileContent(
 private fun UserProfileToolbar(
     user: ImmutableHolder<User>,
     isSelf: Boolean,
-    showTitle: Boolean,
+    titleAlpha: () -> Float,
     onSetUserBlack: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -411,12 +411,12 @@ private fun UserProfileToolbar(
 
     Toolbar(
         title = {
-            AnimatedVisibility(
-                visible = showTitle,
-                enter = fadeIn(),
-                exit = fadeOut()
-            ) {
-                ToolbarUserTitle(user = user)
+            val visible by remember(titleAlpha) { derivedStateOf { titleAlpha() > 0f } }
+            if (visible) {
+                ToolbarUserTitle(user = user, modifier = Modifier.graphicsLayer {
+                    alpha = titleAlpha()
+                    translationY = (1f - alpha) * 6.dp.toPx()
+                })
             }
         },
         navigationIcon = {
@@ -565,9 +565,16 @@ private fun UserProfileContentNormal(
     // 每个标签页各自持有一个列表状态，切换标签时各自的滚动位置互不干扰
     val listStates = remember(pages.size) { List(pages.size) { LazyListState() } }
 
+    var viewportTop by remember { mutableStateOf<Float?>(null) }
+    var titleProgress by remember(user.get { id }) { mutableStateOf(0f) }
     val profileHeader: @Composable () -> Unit = {
         UserProfileDetail(
             user = user,
+            nameModifier = Modifier.onGloballyPositioned { coordinates ->
+                val top = viewportTop ?: return@onGloballyPositioned
+                val height = coordinates.size.height.coerceAtLeast(1)
+                titleProgress = ((top - coordinates.positionInWindow().y) / height).coerceIn(0f, 1f)
+            },
             modifier = Modifier
                 .padding(horizontal = 16.dp)
                 .padding(top = 8.dp, bottom = 8.dp),
@@ -596,7 +603,7 @@ private fun UserProfileContentNormal(
             UserProfileToolbar(
                 user = user,
                 isSelf = isSelf,
-                showTitle = false,
+                titleAlpha = { titleProgress },
                 onBack = onBack,
                 onSetUserBlack = onSetUserBlack,
             )
@@ -619,7 +626,8 @@ private fun UserProfileContentNormal(
             }
         ) {
             ProvideContentColor(color = ExtendedTheme.colors.text) {
-                BoxWithConstraints(modifier = modifier.padding(paddingValues).fillMaxSize()) {
+                BoxWithConstraints(modifier = modifier.padding(paddingValues).fillMaxSize()
+                    .onGloballyPositioned { viewportTop = it.positionInWindow().y }) {
                     val viewportHeight = maxHeight
                     val headerScrollState = rememberScrollState()
                     val headerScrollConnection = remember(headerScrollState) {
@@ -690,7 +698,7 @@ private fun UserProfileContentExpanded(
             UserProfileToolbar(
                 user = user,
                 isSelf = isSelf,
-                showTitle = false,
+                titleAlpha = { 0f },
                 onSetUserBlack = onSetUserBlack,
                 onBack = onBack
             )
@@ -896,12 +904,14 @@ private fun ToolbarUserTitle(
         avatar = {
             Avatar(
                 data = StringUtil.getAvatarUrl(user.get { portrait }),
-                size = Sizes.Small,
+                size = 32.dp,
                 contentDescription = null
             )
         },
         name = {
             Text(
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 text = StringUtil.getUsernameAnnotatedString(
                     LocalContext.current,
                     user.get { name },
@@ -919,6 +929,7 @@ private fun ToolbarUserTitle(
 private fun UserProfileDetail(
     user: ImmutableHolder<User>,
     modifier: Modifier = Modifier,
+    nameModifier: Modifier = Modifier,
     showBtn: Boolean = true,
     isSelf: Boolean = false,
     onBtnClick: () -> Unit = {},
@@ -1024,6 +1035,7 @@ private fun UserProfileDetail(
             }
         }
         Text(
+            modifier = nameModifier,
             text = StringUtil.getUsernameAnnotatedString(
                 LocalContext.current,
                 user.get { name },

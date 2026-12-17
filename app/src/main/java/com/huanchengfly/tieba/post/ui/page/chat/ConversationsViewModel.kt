@@ -7,6 +7,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import com.huanchengfly.tieba.post.api.chat.http.subscribedRoomAvatars
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.huanchengfly.tieba.post.api.chat.http.ImSessionApi
@@ -45,6 +46,9 @@ class ConversationsViewModel @Inject constructor(
     private var importJob: Job? = null
     private val actionJobs = mutableListOf<Job>()
     private val resolvedProfiles = mutableSetOf<Long>()
+    private val triedForums = mutableSetOf<Long>()
+    private val checkedRooms = mutableSetOf<Long>()
+    private val triedProfiles = mutableSetOf<Long>()
 
     fun bindAccount(accountUid: Long) {
         if (mutableState.value.accountUid == accountUid && observeJob != null) return
@@ -54,6 +58,9 @@ class ConversationsViewModel @Inject constructor(
         actionJobs.forEach { it.cancel() }
         actionJobs.clear()
         resolvedProfiles.clear()
+        triedForums.clear()
+        checkedRooms.clear()
+        triedProfiles.clear()
         mutableState.value = if (mutableState.value.accountUid == accountUid) {
             mutableState.value.copy(error = null, refreshing = false)
         } else ConversationsUiState(accountUid = accountUid, loading = accountUid > 0L)
@@ -154,12 +161,49 @@ class ConversationsViewModel @Inject constructor(
                         }
                     }
                 }
-                // 每个账号生命周期内最多查询一次成功资料，每轮限制五个，避免逐项阻塞会话同步。
-                val peers = mutableState.value.conversations.filter { it.kind == "private" }
-                    .map { it.conversationId }.filter { it !in resolvedProfiles }.take(5)
+                val withoutAvatar = groups.filter { it.avatar.isBlank() || it.avatar == "null" }
+                val unchecked = withoutAvatar.map { it.conversationId }.toSet() - checkedRooms
+                val subscribed = if (unchecked.isEmpty()) emptyMap() else try {
+                    val avatars = subscribedRoomAvatars(unchecked)
+                    if (!isCurrentAccount(accountUid)) return@launch
+                    checkedRooms.addAll(unchecked)
+                    avatars
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    emptyMap()
+                }
+                for ((roomId, avatar) in subscribed) {
+                    if (!isCurrentAccount(accountUid)) return@launch
+                    repository.upsertConversation(accountUid, "group", roomId, avatar = avatar)
+                }
+                val missing = withoutAvatar.filter { it.forumId > 0 && it.conversationId !in subscribed }
+                    .groupBy { it.forumId }
+                for (fid in missing.keys.filterNot { it in triedForums }.take(3)) {
+                    if (!isCurrentAccount(accountUid)) return@launch
+                    triedForums += fid
+                    try {
+                        val rooms = ChatApi.getRoomListByFid(fid).associateBy { it.roomId }
+                        for (group in missing.getValue(fid)) {
+                            if (!isCurrentAccount(accountUid)) return@launch
+                            val avatar = rooms[group.conversationId]?.avatar?.takeIf { it.isNotBlank() } ?: continue
+                            repository.upsertConversation(accountUid, "group", group.conversationId, avatar = avatar)
+                        }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        triedForums.remove(fid)
+                    }
+                }
+                val unresolved = repository.observeConversations(accountUid).first()
+                    .filter { it.kind == "private" && it.conversationId !in resolvedProfiles }
+                if (unresolved.all { it.conversationId in triedProfiles }) triedProfiles.clear()
+                val peers = unresolved.filterNot { it.conversationId in triedProfiles }
+                    .sortedBy { it.avatar.isNotBlank() }.take(5).map { it.conversationId }
                 for (peerUid in peers) {
                     currentCoroutineContext().ensureActive()
                     if (!isCurrentAccount(accountUid)) return@launch
+                    triedProfiles += peerUid
                     try {
                         val user = TiebaApi.getInstance().getUserInfoFlow(peerUid, accountBduss, accountSToken)
                             .first().data_?.user ?: continue
@@ -169,7 +213,7 @@ class ConversationsViewModel @Inject constructor(
                             accountUid = accountUid, kind = "private", conversationId = peerUid,
                             name = user.nameShow.orEmpty(), avatar = user.portrait.orEmpty(),
                         )
-                        resolvedProfiles += peerUid
+                        if (!user.portrait.isNullOrBlank()) resolvedProfiles += peerUid
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {

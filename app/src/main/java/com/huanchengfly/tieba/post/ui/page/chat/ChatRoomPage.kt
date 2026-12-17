@@ -95,6 +95,7 @@ fun ChatRoomPage(
     roomId: Long,
     roomName: String = "",
     fid: Long = 0L,
+    roomAvatar: String = "",
     viewModel: ChatRoomViewModel = pageViewModel(),
 ) {
     val context = LocalContext.current
@@ -107,7 +108,7 @@ fun ChatRoomPage(
         }
     }
     LaunchedEffect(viewModel, roomId, accountUid) {
-        viewModel.send(ChatRoomUiIntent.Load(roomId, accountUid, roomName, fid, account?.bduss.orEmpty()))
+        viewModel.send(ChatRoomUiIntent.Load(roomId, accountUid, roomName, fid, account?.bduss.orEmpty(), roomAvatar))
     }
 
     val isLoading by viewModel.uiState.collectPartialAsState(
@@ -148,7 +149,7 @@ fun ChatRoomPage(
     var pendingDraftId by rememberSaveable(roomId, accountUid) { mutableStateOf<String?>(null) }
     var pendingDraftText by rememberSaveable(roomId, accountUid) { mutableStateOf("") }
     val composerEnabled = chatState.ready && chatState.accountUid == accountUid &&
-        chatState.roomId == roomId && accountUid > 0 && pendingDraftId == null
+        chatState.roomId == roomId && accountUid > 0
     var photoSession by rememberSaveable { mutableStateOf<String?>(null) }
     var photoRoom by rememberSaveable { mutableStateOf<Long?>(null) }
     var photoAccount by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -187,10 +188,10 @@ fun ChatRoomPage(
     var showEmoticonPanel by remember { mutableStateOf(false) }
     var resendTarget by remember(roomId, accountUid) { mutableStateOf<ChatRoomMessage?>(null) }
     LaunchedEffect(chatState.completedDraftId, chatState.sessionToken, chatState.ready) {
-        if (pendingDraftId == chatState.completedDraftId && chatState.accountUid == accountUid &&
+        if (pendingDraftId != null && pendingDraftId == chatState.completedDraftId && chatState.accountUid == accountUid &&
             chatState.roomId == roomId) {
-            if (chatState.draftPersisted && input.text == pendingDraftText) {
-                input = TextFieldValue()
+            if (chatState.draftPersisted && input.text.startsWith(pendingDraftText)) {
+                input = input.afterPersisting(pendingDraftText)
                 mentions = emptyList()
                 robotSkill = null
                 robotTargetUk = null
@@ -386,6 +387,7 @@ fun ChatRoomPage(
                         ChatComposer(
                             value = input,
                             enabled = composerEnabled,
+                            submitting = pendingDraftId != null,
                             onValueChange = { value ->
                                 val insertedAt = value.composition == null &&
                                     value.text.length > input.text.length &&

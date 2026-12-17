@@ -2,6 +2,25 @@ package com.huanchengfly.tieba.post.ui.page.chat
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.Icon
+import androidx.compose.material.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PersonSearch
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import com.github.panpf.sketch.compose.AsyncImage
+import com.github.panpf.sketch.request.DisplayRequest
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,14 +61,12 @@ import com.huanchengfly.tieba.post.ui.page.destinations.ChatEntryPageDestination
 import com.huanchengfly.tieba.post.ui.page.destinations.ChatRoomPageDestination
 import com.huanchengfly.tieba.post.ui.page.destinations.PrivateChatPageDestination
 import com.huanchengfly.tieba.post.ui.page.destinations.SearchPageDestination
-import com.huanchengfly.tieba.post.ui.widgets.compose.Avatar
 import com.huanchengfly.tieba.post.ui.widgets.compose.BackNavigationIcon
 import com.huanchengfly.tieba.post.ui.widgets.compose.Container
 import com.huanchengfly.tieba.post.ui.widgets.compose.LocalShouldLoad
 import com.huanchengfly.tieba.post.ui.widgets.compose.MyLazyColumn
 import com.huanchengfly.tieba.post.ui.widgets.compose.MyScaffold
 import com.huanchengfly.tieba.post.ui.widgets.compose.PullToRefreshLayout
-import com.huanchengfly.tieba.post.ui.widgets.compose.Sizes
 import com.huanchengfly.tieba.post.ui.widgets.compose.Toolbar
 import com.huanchengfly.tieba.post.ui.widgets.compose.accountNavIconIfCompact
 import com.huanchengfly.tieba.post.utils.AccountUtil
@@ -103,8 +120,12 @@ fun ConversationsPage(
                     { BackNavigationIcon { navigator.navigateUp() } }
                 } else accountNavIconIfCompact(),
                 actions = {
-                    TextButton(onClick = { navigator.navigate(ChatEntryPageDestination) }) { Text("发现群聊") }
-                    TextButton(onClick = { navigator.navigate(SearchPageDestination) }) { Text("找人") }
+                    IconButton(onClick = { navigator.navigate(ChatEntryPageDestination) }) {
+                        Icon(Icons.Outlined.Group, "发现群聊")
+                    }
+                    IconButton(onClick = { navigator.navigate(SearchPageDestination) }) {
+                        Icon(Icons.Outlined.PersonSearch, "找人")
+                    }
                 },
             )
         },
@@ -125,12 +146,17 @@ fun ConversationsPage(
                 if (error != null || (!loading && conversations.isEmpty())) {
                     item(key = "status") {
                         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.padding(bottom = 12.dp).size(36.dp),
+                                tint = ExtendedTheme.colors.primary)
                             Text(
                                 error ?: if (accountUid <= 0L) "请先登录后查看聊天" else "暂无最近聊天，可发现群聊或搜索用户开始聊天",
                                 color = ExtendedTheme.colors.textSecondary,
                             )
                             if (accountUid > 0L) {
-                                TextButton(onClick = { viewModel.retry(accountUid) }) { Text("刷新") }
+                                TextButton(onClick = { viewModel.retry(accountUid) }) {
+                                    Icon(Icons.Outlined.Refresh, null, Modifier.size(18.dp))
+                                    Text("刷新", Modifier.padding(start = 6.dp))
+                                }
                             }
                         }
                     }
@@ -146,6 +172,7 @@ fun ConversationsPage(
                                 "group" -> navigator.navigate(ChatRoomPageDestination(
                                     roomId = conversation.conversationId,
                                     roomName = conversation.name,
+                                    roomAvatar = conversation.avatar,
                                     fid = conversation.forumId,
                                 ))
                                 "private" -> navigator.navigate(PrivateChatPageDestination(
@@ -182,41 +209,77 @@ private fun ConversationRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Avatar(
-                    data = if (conversation.avatar.startsWith("http")) conversation.avatar else StringUtil.getAvatarUrl(conversation.avatar),
-                    size = Sizes.Medium,
-                    contentDescription = null,
-                )
+                ConversationAvatar(conversation.avatar, conversation.kind == "group")
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         conversation.name.ifBlank { if (conversation.kind == "group") "群聊 ${conversation.conversationId}" else conversation.conversationId.toString() },
                         style = MaterialTheme.typography.subtitle1,
+                        fontWeight = FontWeight.SemiBold,
                         color = ExtendedTheme.colors.text,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        conversation.summary,
-                        style = MaterialTheme.typography.caption,
+                        conversation.summary.ifBlank { if (conversation.kind == "group") "群聊" else "私信" },
+                        style = MaterialTheme.typography.body2,
                         color = ExtendedTheme.colors.textSecondary,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    if (conversation.pinned) Text("已置顶", style = MaterialTheme.typography.caption, color = ExtendedTheme.colors.textSecondary)
                 }
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (conversation.lastMessageTime > 0L) Text(
                         DateTimeUtils.getRelativeTimeString(LocalContext.current, conversation.lastMessageTime),
                         style = MaterialTheme.typography.caption, color = ExtendedTheme.colors.textSecondary,
                     )
-                    if (conversation.unreadCount > 0) Text(
-                        "${conversation.unreadCount}条未读",
-                        style = MaterialTheme.typography.caption, color = MaterialTheme.colors.secondary,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (conversation.pinned) Icon(Icons.Outlined.PushPin, "已置顶", Modifier.size(16.dp),
+                            tint = ExtendedTheme.colors.textSecondary)
+                        if (conversation.unreadCount > 0) Text(
+                            if (conversation.unreadCount > 99) "99+" else conversation.unreadCount.toString(),
+                            modifier = Modifier.background(ExtendedTheme.colors.primary, CircleShape)
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.caption, color = ExtendedTheme.colors.onPrimary,
+                        )
+                    }
                 }
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(onClick = { menuOpen = false; onPin() }) { Text(if (conversation.pinned) "取消置顶" else "置顶") }
-                DropdownMenuItem(onClick = { menuOpen = false; onHide() }) { Text("从最近移除（保留聊天记录）") }
+                DropdownMenuItem(onClick = { menuOpen = false; onPin() }) {
+                    Icon(Icons.Outlined.PushPin, null)
+                    Text(if (conversation.pinned) "取消置顶" else "置顶", Modifier.padding(start = 12.dp))
+                }
+                DropdownMenuItem(onClick = { menuOpen = false; onHide() }) {
+                    Icon(Icons.Outlined.VisibilityOff, null)
+                    Text("从最近移除（保留聊天记录）", Modifier.padding(start = 12.dp))
+                }
             }
+        }
+    }
+}
+
+@Composable
+internal fun ConversationAvatar(raw: String, group: Boolean) {
+    val shape = if (group) RoundedCornerShape(16.dp) else CircleShape
+    val colors = ExtendedTheme.colors
+    val source = raw.trim()
+    val url = when {
+        source.isEmpty() || source == "null" -> ""
+        source.startsWith("//") -> "https:$source"
+        else -> StringUtil.getAvatarUrl(source)
+    }
+    Box(
+        Modifier.size(50.dp).clip(shape).background(colors.primary.copy(alpha = 0.12f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(if (group) Icons.Outlined.Group else Icons.Outlined.Person,
+            if (group) "群聊" else "私信", Modifier.size(26.dp), tint = colors.primary)
+        if (url.isNotEmpty()) {
+            val context = LocalContext.current
+            AsyncImage(
+                request = remember(context, url) { DisplayRequest(context, url) { crossfade() } },
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }

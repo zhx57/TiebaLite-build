@@ -31,6 +31,9 @@ import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
 import androidx.compose.material.Icon
 import androidx.compose.material.IconButton
+import androidx.compose.material.CircularProgressIndicator
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.material.icons.Icons
@@ -100,6 +103,7 @@ fun ChatComposer(
     onEmoticonClick: (Emoticon) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    submitting: Boolean = false,
     onMentionClick: (() -> Unit)? = null,
     onRobotClick: (() -> Unit)? = null,
     onDismissEmoticonPanel: () -> Unit = {},
@@ -226,10 +230,10 @@ fun ChatComposer(
                         configuration.screenWidthDp < 360 -> 4.dp
                         else -> 12.dp
                     },
-                    vertical = 4.dp,
+                    vertical = 8.dp,
                 ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (configuration.screenWidthDp < 360) 0.dp else 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (configuration.screenWidthDp < 360) 0.dp else 3.dp),
         ) {
             IconButton(onClick = onToggleEmoticonPanel, enabled = enabled, modifier = Modifier.size(48.dp)) {
                 Icon(
@@ -298,11 +302,12 @@ fun ChatComposer(
                         val selectionEnd = value.selection.end.coerceIn(0, value.text.length)
                         syncingText.set(true)
                         try {
-                            editText.editableText.replace(
-                                0,
-                                editText.length(),
-                                StringUtil.getEmoticonContent(editText, value.text),
-                            )
+                            val oldText = editText.editableText
+                            if (value.composition != null && oldText.endsWith(value.text)) {
+                                oldText.delete(0, oldText.length - value.text.length)
+                            } else {
+                                oldText.replace(0, oldText.length, StringUtil.getEmoticonContent(editText, value.text))
+                            }
                             editText.setSelection(selectionStart, selectionEnd)
                         } finally {
                             syncingText.set(false)
@@ -327,7 +332,11 @@ fun ChatComposer(
                 },
                 modifier = Modifier.weight(1f).heightIn(min = 46.dp).clip(RoundedCornerShape(22.dp)),
             )
-            Box {
+            if (onPhotoClick != null && onMentionClick == null && onRobotClick == null) {
+                IconButton(onClick = onPhotoClick, enabled = enabled, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Outlined.Image, "选择图片", tint = ExtendedTheme.colors.textSecondary)
+                }
+            } else Box {
                 IconButton(
                     onClick = { menuExpanded = !menuExpanded },
                     modifier = Modifier.size(48.dp),
@@ -389,16 +398,22 @@ fun ChatComposer(
                     }
                 }
             }
-            val canSend = enabled && value.text.isNotBlank()
+            val canSend = enabled && !submitting && value.text.isNotBlank()
+            val haptics = LocalHapticFeedback.current
             IconButton(
-                onClick = onSend,
+                onClick = {
+                    onSend()
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                },
                 modifier = Modifier.size(48.dp).background(
                     if (canSend) ExtendedTheme.colors.primary else ExtendedTheme.colors.bottomBarSurface,
                     CircleShape,
                 ),
                 enabled = canSend,
             ) {
-                Icon(
+                if (submitting) {
+                    CircularProgressIndicator(Modifier.size(20.dp), color = ExtendedTheme.colors.primary, strokeWidth = 2.dp)
+                } else Icon(
                     imageVector = Icons.AutoMirrored.Rounded.Send,
                     contentDescription = stringResource(id = R.string.btn_send),
                     tint = if (canSend) {
@@ -459,6 +474,19 @@ fun ChatComposer(
             }
         }
     }
+}
+
+internal fun TextFieldValue.afterPersisting(sent: String): TextFieldValue {
+    if (sent.isEmpty() || !text.startsWith(sent)) return this
+    fun shift(range: TextRange) = TextRange(
+        (range.start - sent.length).coerceAtLeast(0),
+        (range.end - sent.length).coerceAtLeast(0),
+    )
+    return TextFieldValue(
+        text.drop(sent.length),
+        selection = shift(selection),
+        composition = composition?.takeIf { it.min >= sent.length }?.let(::shift),
+    )
 }
 
 private fun UndoableEditText.chatInputValue(): TextFieldValue {

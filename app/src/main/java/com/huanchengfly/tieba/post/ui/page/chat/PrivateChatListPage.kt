@@ -131,11 +131,7 @@ fun PrivateChatListPage(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Avatar(
-                            data = StringUtil.getAvatarUrl(session.peerPortrait),
-                            size = Sizes.Medium,
-                            contentDescription = null,
-                        )
+                        ConversationAvatar(session.peerPortrait, false)
                         Column(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
