@@ -32,7 +32,7 @@ fun MonetTestPage() {
     val properties = remember {
         TonalPalette::class.declaredMemberProperties.sortedBy { it.name }.toImmutableList()
     }
-    com.huanchengfly.tieba.post.ui.widgets.compose.MyLazyColumn {
+    LazyColumn {
         items(properties) {
             // 如果类型是 Color 就显示
             if (it.returnType.classifier == Color::class) {

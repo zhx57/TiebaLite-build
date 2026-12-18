@@ -116,7 +116,7 @@ fun NotificationsListPage(
                                 }
                             },
                             modifier = Modifier
-                                .padding(horizontal = if (com.huanchengfly.tieba.post.ui.wear.LocalWear.current) 4.dp else 16.dp, vertical = 12.dp)
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
                         ) {
                             Column(
                                 modifier = Modifier

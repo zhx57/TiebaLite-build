@@ -473,11 +473,9 @@ fun TiebaLiteTheme(
         getDynamicColor(theme, dynamicTonalPalette(context))
     }
 
-    val wear = com.huanchengfly.tieba.post.ui.wear.LocalWear.current
-    val activeColors = if (wear) getThemeColorForTheme(ThemeUtil.THEME_AMOLED_DARK) else extendedColors
-    val colors = getColorPalette(wear || isDarkColorPalette, activeColors)
+    val colors = getColorPalette(isDarkColorPalette, extendedColors)
 
-    CompositionLocalProvider(LocalExtendedColors provides activeColors) {
+    CompositionLocalProvider(LocalExtendedColors provides extendedColors) {
         MaterialTheme(
             colors = colors,
             typography = Typography,

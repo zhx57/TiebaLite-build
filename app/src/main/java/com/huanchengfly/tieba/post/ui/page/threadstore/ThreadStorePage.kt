@@ -1,7 +1,6 @@
 package com.huanchengfly.tieba.post.ui.page.threadstore
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -248,22 +247,6 @@ private fun StoreItem(
         },
         onClick = onClick
     ) {
-        if (com.huanchengfly.tieba.post.ui.wear.LocalWear.current) {
-            Column(modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                androidx.wear.compose.material3.Text(
-                    info.author.nameShow.orEmpty().ifBlank { info.author.name.orEmpty() },
-                    modifier = Modifier.clickable(onClick = onUserClick),
-                    color = androidx.wear.compose.material3.MaterialTheme.colorScheme.primary,
-                )
-                androidx.wear.compose.material3.Text(info.title.orEmpty(), maxLines = 4)
-                if (isDeleted || hasUpdate) androidx.wear.compose.material3.Text(
-                    if (isDeleted) stringResource(R.string.tip_thread_store_deleted)
-                    else stringResource(R.string.tip_thread_store_update, info.postNo),
-                    style = androidx.wear.compose.material3.MaterialTheme.typography.bodySmall,
-                )
-            }
-            return@LongClickMenu
-        }
         Column(
             modifier = modifier
                 .padding(16.dp),

@@ -320,7 +320,7 @@ fun AppThemePage(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            com.huanchengfly.tieba.post.ui.widgets.compose.MyLazyColumn(
+            LazyColumn(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

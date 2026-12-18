@@ -56,10 +56,10 @@ ksp {
 
 android {
     buildToolsVersion = "36.0.0"
-    compileSdk = 37
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.huanchengfly.tieba.post"
-        minSdk = 25
+        minSdk = 23
         //noinspection OldTargetApi
         targetSdk = 36
         versionCode = applicationVersionCode
@@ -193,8 +193,6 @@ dependencies {
     implementation(libs.zoomimage.compose.sketch)
 
     implementation(platform(libs.compose.bom))
-    implementation("androidx.wear.compose:compose-material3:1.7.2")
-    implementation("androidx.wear.compose:compose-foundation:1.7.2")
     androidTestImplementation(platform(libs.compose.bom))
 
     runtimeOnly(libs.compose.runtime.tracing)

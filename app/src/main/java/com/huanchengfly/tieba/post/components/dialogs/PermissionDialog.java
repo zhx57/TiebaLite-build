@@ -83,7 +83,8 @@ public class PermissionDialog extends AlertDialog implements View.OnClickListene
     @SuppressLint("ApplySharedPref")
     @Override
     public void onClick(View v) {
-        if (v.getId() == R.id.permission_actions_allow) {
+        switch (v.getId()) {
+            case R.id.permission_actions_allow:
                 if (getOnGrantedCallback() != null) {
                     getOnGrantedCallback().onGranted(checkBox.isChecked());
                 }
@@ -94,7 +95,8 @@ public class PermissionDialog extends AlertDialog implements View.OnClickListene
                             .commit();
                 }
                 dismiss();
-        } else if (v.getId() == R.id.permission_actions_denied) {
+                break;
+            case R.id.permission_actions_denied:
                 if (getOnDeniedCallback() != null) {
                     getOnDeniedCallback().onDenied(checkBox.isChecked());
                 }
@@ -105,6 +107,7 @@ public class PermissionDialog extends AlertDialog implements View.OnClickListene
                             .commit();
                 }
                 dismiss();
+                break;
         }
     }
 

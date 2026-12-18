@@ -219,34 +219,6 @@ fun ConfirmDialog(
     title: @Composable (DialogScope.() -> Unit)? = null,
     content: @Composable (DialogScope.() -> Unit) = {},
 ) {
-    if (com.huanchengfly.tieba.post.ui.wear.LocalWear.current) {
-        val scope = DialogScope {
-            if (dialogState.show) {
-                dialogState.show = false
-                onDismiss?.invoke()
-            }
-        }
-        androidx.wear.compose.material3.AlertDialog(
-            visible = dialogState.show,
-            modifier = modifier,
-            onDismissRequest = { scope.dismiss() },
-            title = { title?.invoke(scope) },
-            text = { content(scope) },
-            confirmButton = {
-                androidx.wear.compose.material3.CompactButton(onClick = {
-                    onConfirm()
-                    scope.dismiss()
-                }) { androidx.wear.compose.material3.Text(confirmText) }
-            },
-            dismissButton = {
-                androidx.wear.compose.material3.CompactButton(onClick = {
-                    scope.dismiss()
-                    onCancel?.invoke()
-                }) { androidx.wear.compose.material3.Text(cancelText) }
-            },
-        )
-        return
-    }
     Dialog(
         modifier = modifier,
         dialogState = dialogState,

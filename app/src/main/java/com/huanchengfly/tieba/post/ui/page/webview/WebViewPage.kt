@@ -239,7 +239,6 @@ fun WebViewPage(
         }
     ) { paddingValues ->
         Box {
-            val watch = com.huanchengfly.tieba.post.ui.wear.LocalWear.current
             WebView(
                 state = webViewState,
                 modifier = Modifier
@@ -253,10 +252,6 @@ fun WebViewPage(
                         setSupportZoom(true)
                         builtInZoomControls = true
                         displayZoomControls = false
-                        if (watch) {
-                            useWideViewPort = true
-                            loadWithOverviewMode = true
-                        }
                     }
                 },
                 client = remember(navigator) { MyWebViewClient(navigator) },

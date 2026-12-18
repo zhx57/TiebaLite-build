@@ -76,13 +76,6 @@ fun SearchThreadPage(
         prop1 = SearchThreadUiState::sortType,
         initial = initialSortType
     )
-    if (com.huanchengfly.tieba.post.ui.wear.LocalWear.current) {
-        LaunchedEffect(initialSortType, keyword) {
-            if (currentKeyword == keyword && sortType != initialSortType) {
-                viewModel.send(SearchThreadUiIntent.Refresh(keyword, initialSortType))
-            }
-        }
-    }
 
     onGlobalEvent<SearchThreadUiEvent.SwitchSortType> {
         viewModel.send(SearchThreadUiIntent.Refresh(keyword, it.sortType))

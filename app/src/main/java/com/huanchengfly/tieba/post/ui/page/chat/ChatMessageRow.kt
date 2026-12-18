@@ -124,8 +124,6 @@ fun ChatMessageRow(
     androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth()) {
     val screenWidth = maxWidth.value
     val compact = screenWidth < 360
-    val watch = com.huanchengfly.tieba.post.ui.wear.LocalWear.current
-    val avatarSpace = if (watch) 30.dp else 48.dp
     val grouping = messageGrouping(msgTime, previousTime, sameSender)
     val grouped = grouping == MessageGrouping.CONTINUATION
     val context = LocalContext.current
@@ -187,17 +185,17 @@ fun ChatMessageRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = if (watch) 0.dp else if (compact) 6.dp else 12.dp)
+            .padding(horizontal = if (compact) 6.dp else 12.dp)
             .padding(top = if (grouped) 4.dp else 12.dp),
         horizontalArrangement = if (isSelf) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Top,
     ) {
         if (!isSelf && grouped) {
-            Spacer(Modifier.width(avatarSpace))
+            Spacer(Modifier.width(48.dp))
         } else if (!isSelf) {
             Box(
                 modifier = Modifier
-                    .size(avatarSpace)
+                    .size(48.dp)
                     .combinedClickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -209,7 +207,7 @@ fun ChatMessageRow(
             ) {
                 Avatar(
                     data = StringUtil.getAvatarUrl(avatarUrl),
-                    size = if (watch) 28.dp else Sizes.Small,
+                    size = Sizes.Small,
                     contentDescription = "$senderName 的头像",
                 )
             }
@@ -217,7 +215,7 @@ fun ChatMessageRow(
 
         Column(
             modifier = Modifier
-                .widthIn(max = (screenWidth * if (watch) 0.94f else 0.76f).dp.coerceAtMost(480.dp))
+                .widthIn(max = (screenWidth * 0.76f).dp.coerceAtMost(480.dp))
                 .padding(horizontal = if (compact) 4.dp else 8.dp),
             horizontalAlignment = if (isSelf) Alignment.End else Alignment.Start,
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -255,7 +253,7 @@ fun ChatMessageRow(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        if (isSelf && (!watch || sendState != SendState.SENT)) {
+                        if (isSelf) {
                             ChatSendStateIndicator(
                                 state = sendState,
                                 transportAccepted = transportAccepted,
@@ -283,7 +281,7 @@ fun ChatMessageRow(
                                     modifier = Modifier
                                         .clip(shape)
                                         .background(bubbleColor)
-                                        .padding(horizontal = if (watch) 8.dp else 14.dp, vertical = if (watch) 6.dp else 10.dp),
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
                                     color = textColor,
                                     style = MaterialTheme.typography.body1.copy(lineHeight = 23.sp),
                                 )
@@ -431,7 +429,7 @@ private fun ChatSendStateIndicator(
     transportAccepted: Boolean,
     onRetryClick: () -> Unit,
 ) {
-    Box(modifier = Modifier.size(if (com.huanchengfly.tieba.post.ui.wear.LocalWear.current) 32.dp else 48.dp), contentAlignment = Alignment.Center) {
+    Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
         when (state) {
             SendState.SENDING -> {
                 if (!transportAccepted) CircularProgressIndicator(

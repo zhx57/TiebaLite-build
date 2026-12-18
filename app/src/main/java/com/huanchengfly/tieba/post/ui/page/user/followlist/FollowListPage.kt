@@ -164,14 +164,7 @@ fun FollowListPage(
                 .fillMaxSize()
                 .padding(contentPaddings)
         ) {
-            if (com.huanchengfly.tieba.post.ui.wear.LocalWear.current) {
-                if (showActions) androidx.wear.compose.material3.CompactButton(
-                    onClick = {
-                        filter = if (filter == FollowListFilter.All) FollowListFilter.Mutual else FollowListFilter.All
-                    },
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                ) { androidx.wear.compose.material3.Text(if (filter == FollowListFilter.All) "全部关注" else "互相关注") }
-            } else FollowListHeader(
+            FollowListHeader(
                 filter = filter,
                 onFilterChange = { filter = it },
                 totalFollowNum = totalFollowNum,
@@ -393,16 +386,6 @@ private fun FollowListItem(
     onButtonClick: () -> Unit,
     onClick: () -> Unit,
 ) {
-    if (com.huanchengfly.tieba.post.ui.wear.LocalWear.current) {
-        androidx.wear.compose.material3.Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-            androidx.wear.compose.material3.Text(item.nameShow.orEmpty().ifBlank { item.name.orEmpty() })
-            if (!item.intro.isNullOrBlank()) androidx.wear.compose.material3.Text(item.intro.orEmpty(), maxLines = 2)
-            if (showButton) androidx.wear.compose.material3.CompactButton(onClick = onButtonClick) {
-                androidx.wear.compose.material3.Text(if (unfollowed) "重新关注" else "取消关注")
-            }
-        }
-        return
-    }
     Row(
         modifier = Modifier
             .fillMaxWidth()

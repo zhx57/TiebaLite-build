@@ -39,7 +39,6 @@ import com.ramcosta.composedestinations.annotation.DeepLink
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.launch
-import com.huanchengfly.tieba.post.ui.wear.*
 
 @OptIn(ExperimentalFoundationApi::class)
 @Destination(
@@ -56,24 +55,6 @@ fun HistoryPage(
     val scaffoldState = rememberScaffoldState()
 
     val context = LocalContext.current
-    if (LocalWear.current) {
-        ProvideNavigator(navigator = navigator) {
-            WearSections(listOf("浏览的帖子", "最近的吧", "清空历史")) { index ->
-                if (index == 2) {
-                    WearList {
-                        item { WearAction("确认清空", detail = "不可撤销") {
-                            coroutineScope.launch {
-                                HistoryUtil.deleteAll()
-                                emitGlobalEvent(HistoryListUiEvent.DeleteAll)
-                                navigator.navigateUp()
-                            }
-                        } }
-                    }
-                } else HistoryListPage(type = if (index == 0) HistoryUtil.TYPE_THREAD else HistoryUtil.TYPE_FORUM)
-            }
-        }
-        return
-    }
 
     MyScaffold(
         backgroundColor = Color.Transparent,

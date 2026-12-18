@@ -136,14 +136,6 @@ fun SettingsPage(
                     NowAccountItem(account = LocalAccount.current)
                 }
                 prefsItem {
-                    val wear = com.huanchengfly.tieba.post.ui.wear.LocalWear.current
-                    TextPref(
-                        title = "Wear Compose",
-                        summary = if (wear) "切换到手机界面" else "切换到手表界面",
-                        onClick = com.huanchengfly.tieba.post.ui.wear.LocalSwitchWear.current,
-                    )
-                }
-                prefsItem {
                     TextPref(
                         title = stringResource(id = R.string.title_block_settings),
                         summary = stringResource(id = R.string.summary_block_settings),

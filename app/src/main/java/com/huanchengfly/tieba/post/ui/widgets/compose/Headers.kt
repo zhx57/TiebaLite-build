@@ -14,7 +14,6 @@ import androidx.compose.material.MaterialTheme
 import androidx.compose.material.ProvideTextStyle
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,19 +73,6 @@ fun UserHeader(
             onClick = onClick,
         )
     } else Modifier
-    if (com.huanchengfly.tieba.post.ui.wear.LocalWear.current) {
-        Column(modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(clickableModifier.size(28.dp)) { avatar() }
-                Column(Modifier.weight(1f)) {
-                    ProvideTextStyle(androidx.wear.compose.material3.MaterialTheme.typography.labelSmall) { name() }
-                    ProvideTextStyle(androidx.wear.compose.material3.MaterialTheme.typography.bodyExtraSmall) { desc?.invoke() }
-                }
-            }
-            if (content != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, content = content)
-        }
-        return
-    }
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,

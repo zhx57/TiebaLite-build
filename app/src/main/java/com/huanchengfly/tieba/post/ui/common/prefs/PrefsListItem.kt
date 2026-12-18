@@ -64,22 +64,6 @@ fun PrefsListItem(
         trailing
     )
 
-    if (com.huanchengfly.tieba.post.ui.wear.LocalWear.current) {
-        Surface(
-            modifier = modifier.fillMaxWidth(),
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-            color = androidx.wear.compose.material3.MaterialTheme.colorScheme.surfaceContainer,
-        ) {
-            Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { styledText() }
-                    styledTrailing?.invoke()
-                }
-                styledSecondaryText?.invoke()
-            }
-        }
-        return
-    }
     AnyLine.CustomListItem(
         modifier = modifier,
         minimalHeight,

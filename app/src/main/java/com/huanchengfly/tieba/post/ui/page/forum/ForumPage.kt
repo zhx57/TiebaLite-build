@@ -56,7 +56,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import com.huanchengfly.tieba.post.ui.wear.*
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -598,52 +597,6 @@ fun ForumPage(
                 LoadingPlaceholder(forumName)
             }
         ) {
-            val watchForum = forumInfo?.get()
-            if (LocalWear.current && watchForum != null) {
-                var selected by rememberSaveable(forumName) { mutableIntStateOf(-1) }
-                if (selected in 0 until 2 + generalTabs.size) {
-                    androidx.activity.compose.BackHandler { selected = -1 }
-                    if (selected < 2) {
-                        ForumThreadListPage(
-                            forumId = watchForum.id, forumName = watchForum.name,
-                            isGood = selected == 1,
-                            lazyListState = if (selected == 0) latestListState else goodListState,
-                        )
-                    } else {
-                        GeneralTabListPage(
-                            forumId = watchForum.id, forumName = watchForum.name,
-                            navTabInfo = generalTabs[selected - 2],
-                            viewModel = pageViewModel(key = "general_tab_${selected - 2}"),
-                        )
-                    }
-                } else {
-                    WearList {
-                        item { WearSection("${watchForum.name}吧") }
-                        item { WearAction("全部帖子") { selected = 0 } }
-                        item { WearAction("精品") { selected = 1 } }
-                        items(generalTabs.size) { index -> WearAction(generalTabs[index].tabName) { selected = index + 2 } }
-                        item { WearAction("吧内搜索") { navigator.navigate(ForumSearchPostPageDestination(forumName, watchForum.id)) } }
-                        if (account != null) {
-                            item { WearAction("发帖") {
-                                navigator.navigate(ReplyPageDestination(forumId = watchForum.id, forumName = forumName, threadId = 0L))
-                            } }
-                            if (watchForum.is_like != 1) item { WearAction("关注") {
-                                viewModel.send(ForumUiIntent.Like(watchForum.id, watchForum.name, tbs ?: account.tbs))
-                            } } else {
-                                if (watchForum.sign_in_info?.user_info?.is_sign_in != 1) item { WearAction("签到") {
-                                    viewModel.send(ForumUiIntent.SignIn(watchForum.id, watchForum.name, tbs ?: account.tbs))
-                                } }
-                                item { WearAction("取消关注") { unlikeDialogState.show() } }
-                            }
-                        }
-                        item { WearAction("贴吧资料") {
-                            navigator.navigate(ForumDetailPageDestination(forumId = watchForum.id, memberInfo = watchForum))
-                        } }
-                        item { WearAction("分享") { shareForum(context, forumName) } }
-                    }
-                }
-                return@StateScreen
-            }
             MyScaffold(
                 scaffoldState = scaffoldState,
                 backgroundColor = Color.Transparent,

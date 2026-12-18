@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import com.huanchengfly.tieba.post.ui.wear.*
 import androidx.compose.material.Icon
 import androidx.compose.material.IconButton
 import androidx.compose.material.icons.Icons
@@ -595,42 +594,6 @@ private fun ChatRecipientPicker(
     val selected = robots.firstOrNull { it.user.baiduUk == selectedUk }
     val showSkills = robotMode || selected != null
     var query by remember(selectedUk) { mutableStateOf("") }
-    if (LocalWear.current) {
-        WearOverlay(onDismiss) {
-            WearList {
-                if (loading) item { WearSection("正在加载…") }
-                if (error != null) item { WearAction("重试", detail = error, onClick = onReload) }
-                if (showSkills) {
-                    if (selected != null) {
-                        item { WearAction("仅提及 ${selected.user.name}") { onMention(selected.user) } }
-                        item { WearAction("返回成员列表") { selectedUk = null } }
-                    }
-                    val available = robots.filter { selected == null || selected == it }
-                    if (!loading && available.none { it.skills.isNotEmpty() }) item { WearSection("暂无机器人命令") }
-                    available.forEach { bot ->
-                        item { WearSection(bot.user.name) }
-                        val skills = bot.skills.filter { it.name.isNotBlank() || it.alias.isNotBlank() }
-                        items(skills.size) { index ->
-                            val skill = skills[index]
-                            WearAction(skill.name.ifBlank { skill.alias }, detail = skill.description.ifBlank { null }) {
-                                onCommand(bot, skill.type, skill.name, skill.alias)
-                            }
-                        }
-                    }
-                } else {
-                    if (!loading && candidates.isEmpty()) item { WearSection("暂无可提及成员") }
-                    items(candidates.size) { index ->
-                        val user = candidates[index]
-                        val robot = robots.firstOrNull { it.user.baiduUk == user.baiduUk && it.skills.isNotEmpty() }
-                        WearAction("@${user.name}", detail = if (robot != null) "选择机器人命令" else null) {
-                            if (robot != null) selectedUk = robot.user.baiduUk else onMention(user)
-                        }
-                    }
-                }
-            }
-        }
-        return
-    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(selected?.user?.name ?: if (robotMode) "机器人命令" else "选择艾特对象", maxLines = 1) },

@@ -65,7 +65,6 @@ abstract class BaseComposeActivity : BaseActivity<Nothing>() {
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent {
-            com.huanchengfly.tieba.post.ui.wear.WearRoot {
             TiebaLiteTheme {
                 val systemUIBarsTweaker = rememberSystemUIBarsTweaker()
                 SideEffect {
@@ -97,7 +96,6 @@ abstract class BaseComposeActivity : BaseActivity<Nothing>() {
                         Content()
                     }
                 }
-            }
             }
         }
     }

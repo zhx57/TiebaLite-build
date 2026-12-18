@@ -62,7 +62,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
-import com.huanchengfly.tieba.post.ui.wear.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -116,8 +115,6 @@ fun ChatComposer(
     onPhotoClick: (() -> Unit)? = null,
 ) {
     val configuration = LocalConfiguration.current
-    val watch = LocalWear.current
-    val actionSize = if (watch) 36.dp else 48.dp
     val density = LocalDensity.current
     val imeVisible = WindowInsets.isImeVisible
     val imeHeight = with(density) { WindowInsets.ime.getBottom(this).toDp() }
@@ -254,12 +251,12 @@ fun ChatComposer(
                         configuration.screenWidthDp < 360 -> 4.dp
                         else -> 12.dp
                     },
-                    vertical = if (watch) 1.dp else 8.dp,
+                    vertical = 8.dp,
                 ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (configuration.screenWidthDp < 360) 0.dp else 3.dp),
         ) {
-            if (!watch) IconButton(onClick = onToggleEmoticonPanel, enabled = enabled, modifier = Modifier.size(48.dp)) {
+            IconButton(onClick = onToggleEmoticonPanel, enabled = enabled, modifier = Modifier.size(48.dp)) {
                 Icon(
                     if (showEmoticonPanel) Icons.Outlined.Close else Icons.Outlined.EmojiEmotions,
                     contentDescription = if (showEmoticonPanel) "收起表情" else "打开表情",
@@ -357,14 +354,14 @@ fun ChatComposer(
                 },
                 modifier = Modifier.weight(1f).heightIn(min = 46.dp).clip(RoundedCornerShape(22.dp)),
             )
-            if (!watch && onPhotoClick != null && onMentionClick == null && onRobotClick == null) {
+            if (onPhotoClick != null && onMentionClick == null && onRobotClick == null) {
                 IconButton(onClick = onPhotoClick, enabled = enabled, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Outlined.Image, "选择图片", tint = ExtendedTheme.colors.textSecondary)
                 }
             } else Box {
                 IconButton(
                     onClick = { menuExpanded = !menuExpanded },
-                    modifier = Modifier.size(actionSize),
+                    modifier = Modifier.size(48.dp),
                     enabled = enabled,
                 ) {
                     Icon(
@@ -373,30 +370,8 @@ fun ChatComposer(
                         tint = if (enabled) ExtendedTheme.colors.text else ExtendedTheme.colors.textDisabled,
                     )
                 }
-                if (watch && menuExpanded && enabled) {
-                    WearOverlay({ menuExpanded = false }) {
-                        WearList {
-                            item { WearAction("表情", Icons.Outlined.EmojiEmotions) {
-                                menuExpanded = false
-                                onToggleEmoticonPanel()
-                            } }
-                            if (onPhotoClick != null) item { WearAction("图片", Icons.Outlined.Image) {
-                                menuExpanded = false
-                                onPhotoClick()
-                            } }
-                            if (onMentionClick != null) item { WearAction("提及成员", Icons.Outlined.AlternateEmail) {
-                                menuExpanded = false
-                                onMentionClick()
-                            } }
-                            if (onRobotClick != null) item { WearAction("机器人", Icons.Outlined.SmartToy) {
-                                menuExpanded = false
-                                onRobotClick()
-                            } }
-                        }
-                    }
-                }
                 DropdownMenu(
-                    expanded = !watch && menuExpanded && enabled,
+                    expanded = menuExpanded && enabled,
                     onDismissRequest = { menuExpanded = false },
                     modifier = Modifier
                         .heightIn(max = menuMaxHeight)
@@ -452,7 +427,7 @@ fun ChatComposer(
                     onSend()
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 },
-                modifier = Modifier.size(actionSize).background(
+                modifier = Modifier.size(48.dp).background(
                     if (canSend) ExtendedTheme.colors.primary else ExtendedTheme.colors.bottomBarSurface,
                     CircleShape,
                 ),
@@ -469,17 +444,7 @@ fun ChatComposer(
                 )
             }
         }
-        if (watch && showEmoticonPanel) {
-            WearOverlay(onDismissEmoticonPanel) {
-                EmoticonPickerPanel(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    onEmoticonClick = onEmoticonClick,
-                    onCloudMemeClick = onCloudMemeClick?.takeIf { enabled }?.let { send ->
-                        { meme -> send(meme); onDismissEmoticonPanel() }
-                    },
-                )
-            }
-        } else if (showEmoticonPanel) {
+        if (showEmoticonPanel) {
             val panelHeight = if (panelExpanded) {
                 maxPanelHeight
             } else {

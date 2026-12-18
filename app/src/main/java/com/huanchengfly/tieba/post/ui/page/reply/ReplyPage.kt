@@ -452,7 +452,6 @@ internal fun ReplyPageContent(
     }
 
     val previews = remember(hash) { mutableMapOf<String, String>() }
-    val watch = com.huanchengfly.tieba.post.ui.wear.LocalWear.current
     val previewUrls = remember(curText) {
         replyMemeMarker.findAll(curText).mapNotNull { previews[it.value] }.toList()
     }
@@ -535,7 +534,7 @@ internal fun ReplyPageContent(
     ) {
         val compact = maxWidth < 360.dp || maxHeight < 560.dp
         var expanded by remember(compact, curKeyboardType) { mutableStateOf(compact) }
-        val largePanel = !watch && expanded && curKeyboardType == EMOJI
+        val largePanel = expanded && curKeyboardType == EMOJI
         val panelLimit = (maxHeight - if (largePanel) 96.dp else 144.dp).coerceAtLeast(0.dp)
         val panelHeight = if (largePanel) panelLimit else
             with(density) { imeVisibleHeightPx.toDp() }.coerceIn(240.dp, 380.dp).coerceAtMost(panelLimit)
@@ -722,7 +721,7 @@ internal fun ReplyPageContent(
 //                    modifier = Modifier.size(24.dp)
 //                )
 //            }
-            if (!watch && curKeyboardType == EMOJI) {
+            if (curKeyboardType == EMOJI) {
                 TextButton(onClick = { expanded = !expanded }) {
                     Text(if (expanded) "收起" else "展开", maxLines = 1)
                 }
@@ -786,7 +785,7 @@ internal fun ReplyPageContent(
 //                .windowInsetsPadding(WindowInsets.ime)
 //        )
         if (curKeyboardType != NONE) {
-            val panel: @Composable () -> Unit = {
+            Column(modifier = Modifier.height(panelHeight)) {
                 when (curKeyboardType) {
                     EMOJI -> {
                         ReplyEmoticonPickerPanel(
@@ -832,11 +831,6 @@ internal fun ReplyPageContent(
 
                     else -> {}
                 }
-            }
-            if (watch) {
-                com.huanchengfly.tieba.post.ui.wear.WearOverlay({ switchToPanel(NONE) }) { panel() }
-            } else {
-                Column(modifier = Modifier.height(panelHeight)) { panel() }
             }
         } else if (closingPanel) {
             Spacer(

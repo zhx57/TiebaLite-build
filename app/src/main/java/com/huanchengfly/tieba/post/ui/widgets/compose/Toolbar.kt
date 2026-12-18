@@ -3,13 +3,6 @@ package com.huanchengfly.tieba.post.ui.widgets.compose
 import android.util.Log
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.unit.sp
-import com.huanchengfly.tieba.post.ui.wear.LocalWear
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -196,15 +189,6 @@ fun ActionItem(
 
 @Composable
 fun BackNavigationIcon(onBackPressed: () -> Unit) {
-    if (LocalWear.current) {
-        androidx.wear.compose.material3.IconButton(onClick = onBackPressed, modifier = Modifier.size(36.dp)) {
-            androidx.wear.compose.material3.Icon(
-                imageVector = ImageVector.vectorResource(R.drawable.ic_round_arrow_back),
-                contentDescription = stringResource(R.string.button_back),
-            )
-        }
-        return
-    }
     ProvideContentColor(color = ExtendedTheme.colors.onTopBar) {
         IconButton(onClick = onBackPressed) {
             Icon(
@@ -261,10 +245,6 @@ fun TitleCentredToolbar(
     actions: @Composable RowScope.() -> Unit = {},
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
-    if (LocalWear.current) {
-        WearToolbar(title, navigationIcon, actions, content, modifier)
-        return
-    }
     TopAppBarContainer(
         topBar = {
             TopAppBar(
@@ -335,10 +315,6 @@ fun Toolbar(
     contentColor: Color = ExtendedTheme.colors.onTopBar,
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
-    if (LocalWear.current) {
-        WearToolbar(title, navigationIcon, actions, content)
-        return
-    }
     TopAppBarContainer(
         topBar = {
             TopAppBar(
@@ -366,36 +342,6 @@ fun Toolbar(
     )
 }
 
-
-@Composable
-private fun WearToolbar(
-    title: @Composable () -> Unit,
-    navigation: (@Composable () -> Unit)?,
-    actions: @Composable RowScope.() -> Unit,
-    extra: (@Composable ColumnScope.() -> Unit)?,
-    modifier: Modifier = Modifier,
-) {
-    val config = LocalConfiguration.current
-    Column(modifier.fillMaxWidth().background(Color.Black)) {
-        Row(
-            Modifier.fillMaxWidth()
-                .padding(top = if (config.isScreenRound) 14.dp else 0.dp)
-                .padding(horizontal = if (config.isScreenRound) 18.dp else 2.dp)
-                .height(40.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            navigation?.invoke()
-            Box(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
-                ProvideTextStyle(MaterialTheme.typography.subtitle2.copy(fontSize = 14.sp)) {
-                    ProvideContentColor(color = Color.White, content = title)
-                }
-            }
-            Row(Modifier.widthIn(max = config.screenWidthDp.dp * 0.32f)
-                .horizontalScroll(rememberScrollState()), content = actions)
-        }
-        extra?.invoke(this)
-    }
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

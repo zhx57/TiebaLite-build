@@ -81,7 +81,6 @@ fun LoginPage(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val webViewState = rememberSaveableWebViewState()
-    val watch = com.huanchengfly.tieba.post.ui.wear.LocalWear.current
     val webViewNavigator = rememberWebViewNavigator()
     var loaded by rememberSaveable {
         mutableStateOf(false)
@@ -214,10 +213,6 @@ fun LoginPage(
                         setSupportZoom(true)
                         builtInZoomControls = true
                         displayZoomControls = false
-                        if (watch) {
-                            useWideViewPort = true
-                            loadWithOverviewMode = true
-                        }
                     }
                 },
                 client = remember(navigator) {

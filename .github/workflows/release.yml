@@ -28,14 +28,14 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Verify watch navigation, chat persistence and migration on Android
+      - name: Verify chat persistence and migration on Android
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 29
           arch: x86_64
           target: default
           disable-animations: true
-          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.huanchengfly.tieba.post.repository.ChatHistoryPersistenceTest,com.huanchengfly.tieba.post.WearNavigationTest --no-build-cache --rerun-tasks
+          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.huanchengfly.tieba.post.repository.ChatHistoryPersistenceTest --no-build-cache --rerun-tasks
       - name: Upload Android test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -91,9 +91,7 @@ jobs:
             ${{ runner.os }}-android-
 
       - name: Run unit tests and build release
-        run: |
-          ./gradlew :app:testDebugUnitTest --no-build-cache
-          ./gradlew :app:assembleRelease --no-build-cache
+        run: ./gradlew :app:testReleaseUnitTest :app:assembleRelease --no-build-cache --rerun-tasks --parallel
 
       - name: Upload test reports and generated schema
         if: always()
@@ -101,8 +99,8 @@ jobs:
         with:
           name: chat-unit-reports-and-schema
           path: |
-            app/build/reports/tests/testDebugUnitTest
-            app/build/test-results/testDebugUnitTest
+            app/build/reports/tests/testReleaseUnitTest
+            app/build/test-results/testReleaseUnitTest
             app/schemas
           if-no-files-found: ignore
 

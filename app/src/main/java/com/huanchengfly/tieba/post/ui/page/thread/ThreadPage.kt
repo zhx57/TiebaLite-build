@@ -60,8 +60,6 @@ import androidx.compose.material.icons.rounded.FaceRetouchingOff
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
-import com.huanchengfly.tieba.post.ui.wear.LocalWear
 import androidx.compose.material.icons.rounded.Report
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Share
@@ -1880,17 +1878,6 @@ private fun TopBar(
     onForumClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (LocalWear.current) {
-        TitleCentredToolbar(
-            title = {
-                androidx.wear.compose.material3.Text(forum?.get { name }.orEmpty().ifBlank { "帖子" },
-                    modifier = Modifier.debounceClickable(onClick = onForumClick), maxLines = 1)
-            },
-            navigationIcon = { BackNavigationIcon(onBack) },
-            modifier = modifier,
-        )
-        return
-    }
     TitleCentredToolbar(
         title = {
             forum?.let {
@@ -1942,26 +1929,6 @@ private fun BottomBar(
     hasAgreed: Boolean = false,
     agreeNum: Long = 0,
 ) {
-    if (LocalWear.current) {
-        Row(
-            Modifier.fillMaxWidth().padding(bottom = 12.dp),
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            if (user.get { is_login } == 1 && !LocalContext.current.appPreferences.hideReply) {
-                androidx.wear.compose.material3.FilledIconButton(onClick = onClickReply) {
-                    Icon(Icons.Rounded.ChatBubbleOutline, "回复", tint = androidx.wear.compose.material3.MaterialTheme.colorScheme.onPrimary)
-                }
-            }
-            androidx.wear.compose.material3.IconButton(onClick = onAgree) {
-                androidx.wear.compose.material3.Icon(
-                    if (hasAgreed) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "点赞 $agreeNum")
-            }
-            androidx.wear.compose.material3.IconButton(onClick = onClickMore) {
-                androidx.wear.compose.material3.Icon(Icons.Rounded.MoreVert, "更多")
-            }
-        }
-        return
-    }
     Column(
         modifier = Modifier.background(ExtendedTheme.colors.threadBottomBar)
     ) {
@@ -2067,8 +2034,7 @@ fun PostCard(
     val hasPadding = remember(key1 = postHolder, key2 = immersiveMode) {
         postHolder.get { floor > 1 } && !immersiveMode
     }
-    val watch = LocalWear.current
-    val paddingModifier = Modifier.padding(start = if (hasPadding && !watch) Sizes.Small + 8.dp else 0.dp)
+    val paddingModifier = Modifier.padding(start = if (hasPadding) Sizes.Small + 8.dp else 0.dp)
     val author = postHolder.get { author!! }
     val showTitle = remember(postHolder) {
         post.title.isNotBlank() && post.floor <= 1 && post.is_ntitle != 1
@@ -2092,7 +2058,7 @@ fun PostCard(
         hideBlockedContent = context.appPreferences.hideBlockedContent || immersiveMode,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp, horizontal = if (watch) 4.dp else 16.dp)
+            .padding(vertical = 8.dp, horizontal = 16.dp)
     ) {
         LongClickMenu(
             menuState = menuState,

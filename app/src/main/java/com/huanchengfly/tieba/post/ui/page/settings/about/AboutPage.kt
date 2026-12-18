@@ -41,7 +41,6 @@ import com.huanchengfly.tieba.post.utils.appPreferences
 import com.huanchengfly.tieba.post.utils.launchUrl
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
-import com.huanchengfly.tieba.post.ui.wear.*
 
 @Destination
 @Composable
@@ -50,28 +49,6 @@ fun AboutPage(
 ) {
     var lastClickTime by remember { mutableLongStateOf(0L) }
     var clickCount by remember { mutableIntStateOf(0) }
-    val context = LocalContext.current
-    val onVersionClick = {
-        val now = System.currentTimeMillis()
-        clickCount = if (now - lastClickTime < 500) clickCount + 1 else 1
-        lastClickTime = now
-        if (clickCount >= 7) {
-            clickCount = 0
-            context.appPreferences.showExperimentalFeatures = !context.appPreferences.showExperimentalFeatures
-            context.toastShort(if (context.appPreferences.showExperimentalFeatures)
-                R.string.toast_experimental_features_enabled else R.string.toast_experimental_features_disabled)
-        }
-    }
-    if (LocalWear.current) {
-        WearList {
-            item { WearSection("贴吧 Lite") }
-            item { WearAction("Wear Compose", detail = BuildConfig.VERSION_NAME, onClick = onVersionClick) }
-            item { WearAction(stringResource(R.string.source_code)) {
-                launchUrl(context, navigator, "https://github.com/zzc10086/TiebaLite")
-            } }
-        }
-        return
-    }
 
     MyScaffold(
         backgroundColor = Color.Transparent,
@@ -113,6 +90,7 @@ fun AboutPage(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxWidth(0.5f)
             ) {
+                val context = LocalContext.current
                 TextButton(
                     shape = RoundedCornerShape(100),
                     colors = ButtonDefaults.textButtonColors(
@@ -136,7 +114,25 @@ fun AboutPage(
                     modifier = Modifier.clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = onVersionClick
+                        onClick = {
+                            val currentTime = System.currentTimeMillis()
+                            if (currentTime - lastClickTime < 500) {
+                                clickCount++
+                            } else {
+                                clickCount = 1
+                            }
+                            lastClickTime = currentTime
+                            if (clickCount >= 7) {
+                                clickCount = 0
+                                context.appPreferences.showExperimentalFeatures =
+                                    !context.appPreferences.showExperimentalFeatures
+                                if (context.appPreferences.showExperimentalFeatures) {
+                                    context.toastShort(R.string.toast_experimental_features_enabled)
+                                } else {
+                                    context.toastShort(R.string.toast_experimental_features_disabled)
+                                }
+                            }
+                        }
                     )
                 )
             }

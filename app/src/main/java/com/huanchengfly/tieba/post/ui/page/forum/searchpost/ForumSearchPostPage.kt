@@ -303,16 +303,15 @@ fun ForumSearchPostPage(
     }
     var expanded by remember { mutableStateOf(false) }
 
-    val watch = com.huanchengfly.tieba.post.ui.wear.LocalWear.current
     MyScaffold(
         topBar = {
             TopAppBarContainer(
                 topBar = {
                     Box(
                         modifier = Modifier
-                            .height(if (watch) 54.dp else 64.dp)
+                            .height(64.dp)
                             .background(ExtendedTheme.colors.topBar)
-                            .padding(horizontal = if (watch) 10.dp else 16.dp, vertical = if (watch) 4.dp else 8.dp)
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
                         SearchBox(
                             keyword = inputKeyword,

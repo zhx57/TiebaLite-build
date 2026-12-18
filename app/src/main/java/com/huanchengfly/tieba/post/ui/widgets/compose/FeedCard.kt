@@ -215,18 +215,6 @@ fun Card(
     onClick: (() -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp),
 ) {
-    if (com.huanchengfly.tieba.post.ui.wear.LocalWear.current && onClick != null) {
-        androidx.wear.compose.material3.Card(
-            onClick = onClick,
-            modifier = modifier.fillMaxWidth().padding(vertical = 3.dp),
-            contentPadding = PaddingValues(10.dp),
-        ) {
-            header()
-            content()
-            action?.invoke(this)
-        }
-        return
-    }
     val cardModifier =
         if (onClick != null) Modifier.debounceClickable(onClick = onClick) else Modifier
 

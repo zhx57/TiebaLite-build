@@ -81,7 +81,6 @@ private fun EmoticonPickerContent(
         EmoticonManager.getAllEmoticon().filter { it.name.isNotEmpty() }
     }
     var category by remember { mutableStateOf(0) }
-    val watch = com.huanchengfly.tieba.post.ui.wear.LocalWear.current
     val account = LocalAccount.current
     val uid = account?.uid.orEmpty()
     val bduss = account?.bduss.orEmpty()
@@ -145,7 +144,7 @@ private fun EmoticonPickerContent(
                 else -> listOf("基础")
             }
             categories.forEachIndexed { index, title ->
-                TextButton(onClick = { category = index }, modifier = Modifier.height(if (watch) 32.dp else 40.dp),
+                TextButton(onClick = { category = index }, modifier = Modifier.height(40.dp),
                     contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text(title, color = if (category == index) ExtendedTheme.colors.primary else ExtendedTheme.colors.text)
                 }
@@ -199,7 +198,7 @@ private fun EmoticonPickerContent(
                 Text("登录后可查看当前账号的云表情", color = ExtendedTheme.colors.textSecondary,
                     modifier = Modifier.padding(12.dp))
             } else {
-                if (!watch || state.error != null || category == 1 && pickUpload != null) Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
                     if (chatMode && onCloudMemeClick == null) Text(
                         text = when {
                             !chatMode -> "点击表情插入正文"
@@ -210,7 +209,7 @@ private fun EmoticonPickerContent(
                         fontSize = 12.sp,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).height(if (watch) 32.dp else 40.dp),
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).height(40.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                     if (pickUpload != null && category == 1) {
                         TextButton(
@@ -256,7 +255,7 @@ private fun EmoticonPickerContent(
                             color = ExtendedTheme.colors.textSecondary, modifier = Modifier.padding(12.dp))
                     }
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(if (watch) 48.dp else 72.dp),
+                        columns = GridCells.Adaptive(72.dp),
                         modifier = Modifier.fillMaxWidth().weight(1f),
                     ) {
                         items(memes.orEmpty().distinctBy { it.id }, key = { it.id }) { meme ->
@@ -336,7 +335,7 @@ private fun ReplyMemePackageList(
     val current = packageDetail
     if (selectedPackageId != null && (loading || current != null || error != null)) {
         Column(Modifier.fillMaxWidth()) {
-            Row(Modifier.height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { selectedPackageId = null; packageDetail = null; error = null }) {
                     Text("返回", color = ExtendedTheme.colors.primary)
                 }
@@ -350,7 +349,7 @@ private fun ReplyMemePackageList(
                 loading -> Text("加载中…", color = ExtendedTheme.colors.textSecondary, modifier = Modifier.padding(12.dp))
                 error != null -> Text(error!!, color = ExtendedTheme.colors.textSecondary, modifier = Modifier.padding(12.dp))
                 current != null -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(if (com.huanchengfly.tieba.post.ui.wear.LocalWear.current) 48.dp else 72.dp),
+                    columns = GridCells.Adaptive(72.dp),
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 ) {
                     items(current.memes.distinctBy { it.id }, key = { it.id }) { meme ->
