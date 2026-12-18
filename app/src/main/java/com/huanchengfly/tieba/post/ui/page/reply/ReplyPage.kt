@@ -536,6 +536,7 @@ internal fun ReplyPageContent(
             })
     ) {
         val compact = maxWidth < 360.dp || maxHeight < 560.dp
+        val toolbarInset = ((maxWidth - 48.dp * 4) / 2).coerceIn(0.dp, 12.dp)
         var expanded by remember(compact, curKeyboardType) { mutableStateOf(compact) }
         val largePanel = expanded && curKeyboardType == EMOJI
         val panelLimit = (maxHeight - if (largePanel) 96.dp else 144.dp).coerceAtLeast(0.dp)
@@ -673,7 +674,6 @@ internal fun ReplyPageContent(
             )
         }
         }
-        val toolbarInset = ((maxWidth - 48.dp * 4) / 2).coerceIn(0.dp, 12.dp)
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = toolbarInset).height(48.dp),
             verticalAlignment = Alignment.CenterVertically
