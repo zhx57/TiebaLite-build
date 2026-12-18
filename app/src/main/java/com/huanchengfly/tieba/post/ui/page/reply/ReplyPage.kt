@@ -37,12 +37,12 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material.TextButton
 import com.huanchengfly.tieba.post.ui.widgets.compose.NetworkImage
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -52,6 +52,7 @@ import androidx.compose.material.Checkbox
 import androidx.compose.material.CircularProgressIndicator
 import androidx.compose.material.Icon
 import androidx.compose.material.IconButton
+import androidx.compose.material.LocalContentColor
 import androidx.compose.material.LocalTextStyle
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Surface
@@ -62,6 +63,8 @@ import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.InsertPhoto
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -670,66 +673,65 @@ internal fun ReplyPageContent(
             )
         }
         }
+        val toolbarInset = ((maxWidth - 48.dp * 4) / 2).coerceIn(0.dp, 12.dp)
         Row(
-            modifier = Modifier.padding(horizontal = if (compact) 8.dp else 16.dp).height(48.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 12.dp)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = toolbarInset).height(48.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
                 onClick = { switchToPanel(EMOJI) },
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.EmojiEmotions,
                     contentDescription = stringResource(id = R.string.insert_emotions),
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(32.dp),
+                    tint = if (curKeyboardType == EMOJI) ExtendedTheme.colors.primary else LocalContentColor.current
                 )
             }
-            IconButton(
-                onClick = { switchToPanel(IMAGE) },
-                modifier = Modifier.size(24.dp)
+            Row(
+                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                BadgedBox(
-                    badge = {
-                        if (totalAttachmentCount > 0) {
-                            Badge(
-                                backgroundColor = ExtendedTheme.colors.accent,
-                                contentColor = ExtendedTheme.colors.background,
-                            ) {
-                                Text(
-                                    text = "$totalAttachmentCount",
-                                    style = MaterialTheme.typography.caption
-                                )
+                IconButton(
+                    onClick = { switchToPanel(IMAGE) },
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    BadgedBox(
+                        badge = {
+                            if (totalAttachmentCount > 0) {
+                                Badge(
+                                    backgroundColor = ExtendedTheme.colors.accent,
+                                    contentColor = ExtendedTheme.colors.background,
+                                ) {
+                                    Text(
+                                        text = "$totalAttachmentCount",
+                                        style = MaterialTheme.typography.caption
+                                    )
+                                }
                             }
                         }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.InsertPhoto,
+                            contentDescription = stringResource(id = R.string.insert_photo),
+                            modifier = Modifier.size(28.dp)
+                        )
                     }
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.InsertPhoto,
-                        contentDescription = stringResource(id = R.string.insert_photo),
-                        modifier = Modifier.size(24.dp)
-                    )
+                }
+                if (curKeyboardType == EMOJI) {
+                    IconButton(onClick = { expanded = !expanded }, modifier = Modifier.size(48.dp)) {
+                        Icon(
+                            imageVector = if (expanded) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+                            contentDescription = if (expanded) "收起表情面板" else "展开表情面板",
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
                 }
             }
-//            IconButton(
-//                onClick = { switchToPanel(VOICE) },
-//                modifier = Modifier.size(24.dp)
-//            ) {
-//                Icon(
-//                    imageVector = Icons.Outlined.KeyboardVoice,
-//                    contentDescription = stringResource(id = R.string.insert_voice),
-//                    modifier = Modifier.size(24.dp)
-//                )
-//            }
-            if (curKeyboardType == EMOJI) {
-                TextButton(onClick = { expanded = !expanded }) {
-                    Text(if (expanded) "收起" else "展开", maxLines = 1)
-                }
-            }
-            Spacer(modifier = Modifier.weight(1f))
             if (isReplying) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(48.dp).padding(12.dp),
                     strokeWidth = 2.dp,
                     color = ExtendedTheme.colors.primary
                 )
@@ -769,12 +771,12 @@ internal fun ReplyPageContent(
                         }
                     },
                     enabled = canSend,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.Send,
                         contentDescription = stringResource(id = R.string.send_reply),
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(28.dp)
                     )
                 }
             }
