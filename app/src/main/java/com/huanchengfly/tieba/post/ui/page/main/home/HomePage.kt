@@ -298,6 +298,22 @@ private fun ForumItemContent(
     item: HomeUiState.Forum,
     showAvatar: Boolean
 ) {
+    if (LocalWear.current) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                .background(androidx.wear.compose.material3.MaterialTheme.colorScheme.surfaceContainer).padding(10.dp),
+            verticalAlignment = CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Avatar(data = item.avatar, size = 32.dp, contentDescription = null)
+            Column(Modifier.weight(1f)) {
+                androidx.wear.compose.material3.Text(item.forumName, maxLines = 2)
+                androidx.wear.compose.material3.Text("Lv.${item.levelId}" + if (item.isSign) " · 已签到" else "",
+                    style = androidx.wear.compose.material3.MaterialTheme.typography.bodySmall)
+            }
+        }
+        return
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()

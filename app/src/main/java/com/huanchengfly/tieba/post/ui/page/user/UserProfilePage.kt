@@ -131,6 +131,7 @@ import com.huanchengfly.tieba.post.utils.TiebaUtil
 import com.huanchengfly.tieba.post.ui.page.LocalNavigator
 import com.huanchengfly.tieba.post.ui.page.destinations.FollowListPageDestination
 import com.huanchengfly.tieba.post.ui.page.destinations.PrivateChatPageDestination
+import com.huanchengfly.tieba.post.ui.wear.*
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.collections.immutable.ImmutableList
@@ -564,6 +565,36 @@ private fun UserProfileContentNormal(
 
     // 每个标签页各自持有一个列表状态，切换标签时各自的滚动位置互不干扰
     val listStates = remember(pages.size) { List(pages.size) { LazyListState() } }
+    if (LocalWear.current) {
+        val navigator = LocalNavigator.current
+        val profile = user.get()
+        var selected by androidx.compose.runtime.saveable.rememberSaveable(profile.id) { mutableStateOf(-1) }
+        if (selected in pages.indices) {
+            androidx.activity.compose.BackHandler { selected = -1 }
+            pages[selected].content(user, false, listStates[selected], null, null)
+        } else {
+            WearList(modifier) {
+                item { WearSection(profile.nameShow.ifBlank { profile.name }) }
+                item { WearAction("关注 ${profile.concern_num} · 粉丝 ${profile.fans_num}", detail = profile.intro) {
+                    navigator.navigate(FollowListPageDestination(profile.id))
+                } }
+                if (!isSelf) item { WearAction("发私信") {
+                    navigator.navigate(PrivateChatPageDestination(peerUid = profile.id, peerName = profile.name,
+                        peerPortrait = profile.portrait))
+                } }
+                items(pages.size) { index -> WearAction(pages[index].title(user)) { selected = index } }
+                if (showActionBtn && !disableButton) item {
+                    WearAction(if (isSelf) "编辑资料" else if (profile.has_concerned == 0) "关注" else "取消关注") {
+                        if (isSelf) context.goToActivity<EditProfileActivity>()
+                        else if (profile.has_concerned == 0) onFollow() else onUnfollow()
+                    }
+                }
+                item { WearAction("复制 ID", detail = profile.id.toString()) { TiebaUtil.copyText(context, profile.id.toString()) } }
+                if (!isSelf) item { WearAction("屏蔽设置", onClick = onSetUserBlack) }
+            }
+        }
+        return
+    }
 
     var viewportTop by remember { mutableStateOf<Float?>(null) }
     var titleProgress by remember(user.get { id }) { mutableStateOf(0f) }

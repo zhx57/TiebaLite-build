@@ -82,6 +82,7 @@ import com.huanchengfly.tieba.post.ui.widgets.compose.Button
 import com.huanchengfly.tieba.post.ui.widgets.compose.Container
 import com.huanchengfly.tieba.post.ui.widgets.compose.LazyLoadHorizontalPager
 import com.huanchengfly.tieba.post.ui.widgets.compose.MyBackHandler
+import com.huanchengfly.tieba.post.ui.wear.*
 import com.huanchengfly.tieba.post.ui.widgets.compose.MyScaffold
 import com.huanchengfly.tieba.post.ui.widgets.compose.PagerTabIndicator
 import com.huanchengfly.tieba.post.ui.widgets.compose.SearchBox
@@ -234,6 +235,47 @@ fun SearchPage(
         }
     }
     val pagerState = rememberPagerState { pages.size }
+    if (LocalWear.current) {
+        ProvideNavigator(navigator = navigator) {
+            if (isKeywordEmpty) {
+                WearList {
+                    item {
+                        Box(Modifier.fillMaxWidth().height(48.dp)) {
+                            SearchTopBar(inputKeyword, { inputKeyword = it },
+                                { viewModel.send(SearchUiIntent.SubmitKeyword(it)) }, { navigator.navigateUp() })
+                        }
+                    }
+                    if (inputKeyword.isNotBlank()) item {
+                        WearAction("搜索 $inputKeyword") { viewModel.send(SearchUiIntent.SubmitKeyword(inputKeyword)) }
+                    }
+                    if (showSuggestions) {
+                        items(suggestions.size) { index ->
+                            WearAction(suggestions[index]) { viewModel.send(SearchUiIntent.SubmitKeyword(suggestions[index])) }
+                        }
+                    } else if (searchHistories.isNotEmpty()) {
+                        item { WearSection("搜索历史") }
+                        items(searchHistories.size) { index ->
+                            val history = searchHistories[index]
+                            WearAction(history.content) { viewModel.send(SearchUiIntent.SubmitKeyword(history.content)) }
+                        }
+                        item { WearAction("清空历史") { viewModel.send(SearchUiIntent.ClearSearchHistory) } }
+                    }
+                }
+            } else {
+                androidx.compose.runtime.key(keyword) {
+                    val orders = pages[1].sortTypes.entries.toList()
+                    WearSections(listOf("贴吧", "用户") + orders.map { "帖子 · ${it.key}" }) { index ->
+                        when (index) {
+                            0 -> SearchForumPage(keyword = keyword)
+                            1 -> SearchUserPage(keyword = keyword)
+                            else -> SearchThreadPage(keyword = keyword, initialSortType = orders[index - 2].value)
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
     MyScaffold(
         topBar = {
             TopAppBarContainer(

@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.SupervisedUserCircle
 import androidx.compose.runtime.Composable
+import com.huanchengfly.tieba.post.ui.wear.*
 import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -84,7 +85,18 @@ fun AccountManagePage(
                 .fillMaxSize(),
         ) {
             prefsItem {
-                if (account != null) {
+                if (LocalWear.current) {
+                    val accounts = AllAccounts.current
+                    androidx.compose.foundation.layout.Column {
+                        accounts.forEach { user ->
+                            androidx.wear.compose.material3.FilledTonalButton(
+                                onClick = { AccountUtil.switchAccount(context, user.id.toInt()) },
+                                enabled = account?.id != user.id,
+                                label = { androidx.wear.compose.material3.Text(user.nameShow ?: user.name) },
+                            )
+                        }
+                    }
+                } else if (account != null) {
                     DropDownPref(
                         key = "switch_account",
                         title = stringResource(id = R.string.title_switch_account),
