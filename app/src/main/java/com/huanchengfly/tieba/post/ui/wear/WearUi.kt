@@ -2,7 +2,8 @@ package com.huanchengfly.tieba.post.ui.wear
 
 import android.content.res.Configuration
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -119,6 +121,24 @@ fun WearSections(titles: List<String>, initial: Int = 0, page: @Composable (Int)
     } else {
         androidx.activity.compose.BackHandler { selected = null }
         page(active)
+    }
+}
+
+@Composable
+fun WearOverlay(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        val round = LocalConfiguration.current.isScreenRound
+        Column(
+            Modifier.fillMaxSize().background(Color.Black)
+                .padding(horizontal = if (round) 12.dp else 4.dp, vertical = if (round) 14.dp else 2.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(Modifier.weight(1f).fillMaxWidth(), content = content)
+            androidx.wear.compose.material3.CompactButton(onClick = onClose) { Text("完成") }
+        }
     }
 }
 

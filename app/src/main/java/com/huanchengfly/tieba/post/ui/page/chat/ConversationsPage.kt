@@ -75,6 +75,7 @@ import com.huanchengfly.tieba.post.ui.widgets.compose.BackNavigationIcon
 import com.huanchengfly.tieba.post.ui.widgets.compose.Container
 import com.huanchengfly.tieba.post.ui.widgets.compose.LocalShouldLoad
 import com.huanchengfly.tieba.post.ui.widgets.compose.MyLazyColumn
+import com.huanchengfly.tieba.post.ui.wear.*
 import com.huanchengfly.tieba.post.ui.widgets.compose.MyScaffold
 import com.huanchengfly.tieba.post.ui.widgets.compose.PullToRefreshLayout
 import com.huanchengfly.tieba.post.ui.widgets.compose.Toolbar
@@ -132,6 +133,43 @@ fun ConversationsPage(
                 delay(30_000L)
             }
         }
+    }
+    if (LocalWear.current) {
+        WearList {
+            item { ConversationSearch(query, "搜索会话", results.size) { query = it } }
+            item {
+                WearAction(listOf("全部", "未读", "群聊", "私信")[filter], Icons.Outlined.ChatBubbleOutline, "点按切换 · ${results.size}") {
+                    filter = (filter + 1) % 4
+                }
+            }
+            if (results.isEmpty()) item {
+                WearSection(if (loading) "加载中…" else if (accountUid <= 0) "请先登录" else error ?: "暂无会话")
+            }
+            items(results.size) { index ->
+                val conversation = results[index]
+                val key = muteKey(conversation.kind, conversation.conversationId)
+                ConversationRow(
+                    conversation, key in muted,
+                    onMute = { context.toggleChatMute(accountUid, key) },
+                    onOpen = {
+                        when (conversation.kind) {
+                            "group" -> navigator.navigate(ChatRoomPageDestination(
+                                roomId = conversation.conversationId, roomName = conversation.name,
+                                roomAvatar = conversation.avatar, fid = conversation.forumId))
+                            "private" -> navigator.navigate(PrivateChatPageDestination(
+                                peerUid = conversation.conversationId, peerName = conversation.name,
+                                peerPortrait = conversation.avatar))
+                        }
+                    },
+                    onPin = { viewModel.togglePinned(conversation) },
+                    onHide = { viewModel.hide(conversation) },
+                )
+            }
+            item { WearAction("发现群聊", Icons.Outlined.Group) { navigator.navigate(ChatEntryPageDestination) } }
+            item { WearAction("找人", Icons.Outlined.PersonSearch) { navigator.navigate(SearchPageDestination) } }
+            item { WearAction("刷新", Icons.Outlined.Refresh) { viewModel.retry(accountUid) } }
+        }
+        return
     }
     MyScaffold(
         topBar = {
@@ -260,6 +298,39 @@ private fun ConversationRow(
     onHide: () -> Unit,
 ) {
     var menuOpen by remember(conversation.accountUid, conversation.kind, conversation.conversationId) { mutableStateOf(false) }
+    if (LocalWear.current) {
+        val group = conversation.kind == "group"
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                .background(androidx.wear.compose.material3.MaterialTheme.colorScheme.surfaceContainer)
+                .combinedClickable(onClick = onOpen, onLongClick = { menuOpen = true })
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(Modifier.size(32.dp)) { ConversationAvatar(conversation.avatar, group) }
+            Column(Modifier.weight(1f)) {
+                androidx.wear.compose.material3.Text(conversation.name.ifBlank { if (group) "群聊" else "私信" },
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                androidx.wear.compose.material3.Text(splitReply(conversation.summary).second, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis, style = androidx.wear.compose.material3.MaterialTheme.typography.bodySmall)
+            }
+            Column {
+                if (conversation.unreadCount > 0) androidx.wear.compose.material3.Text(
+                    if (conversation.unreadCount > 99) "99+" else conversation.unreadCount.toString())
+                if (muted) Icon(Icons.Outlined.NotificationsOff, "免打扰", Modifier.size(14.dp))
+                if (conversation.pinned) Icon(Icons.Outlined.PushPin, "置顶", Modifier.size(14.dp))
+            }
+        }
+        if (menuOpen) WearOverlay({ menuOpen = false }) {
+            WearList {
+                item { WearAction(if (muted) "恢复提醒" else "免打扰") { menuOpen = false; onMute() } }
+                item { WearAction(if (conversation.pinned) "取消置顶" else "置顶") { menuOpen = false; onPin() } }
+                item { WearAction("从最近移除", detail = "保留聊天记录") { menuOpen = false; onHide() } }
+            }
+        }
+        return
+    }
     Container {
         Box {
             Row(
