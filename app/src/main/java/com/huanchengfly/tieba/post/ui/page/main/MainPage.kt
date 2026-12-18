@@ -11,6 +11,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import com.huanchengfly.tieba.post.ui.wear.*
+import com.huanchengfly.tieba.post.ui.page.destinations.SearchPageDestination
+import com.huanchengfly.tieba.post.ui.page.destinations.SettingsPageDestination
+import com.huanchengfly.tieba.post.ui.page.destinations.AccountManagePageDestination
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.setValue
 import com.huanchengfly.tieba.post.arch.hiltViewModel
@@ -305,6 +313,40 @@ fun MainPage(
         )
     }
     ProvideNavigator(navigator = navigator) {
+        if (LocalWear.current) {
+            var selected by rememberSaveable(accountUid) { mutableStateOf<String?>(null) }
+            val holder = rememberSaveableStateHolder()
+            val active = navigationItems.firstOrNull { it.id == selected }
+            if (active == null) {
+                WearList {
+                    item { WearSection("贴吧 Lite") }
+                    items(navigationItems.size) { index ->
+                        val entry = navigationItems[index]
+                        val icon = when (entry.id) {
+                            "home" -> Icons.Rounded.Home
+                            "explore" -> Icons.Rounded.Explore
+                            "notification" -> Icons.Rounded.Notifications
+                            "chat" -> Icons.Rounded.Chat
+                            else -> Icons.Rounded.Person
+                        }
+                        WearAction(entry.title(false), icon, if (entry.badge) "${entry.badgeText} 条未读" else null) {
+                            entry.onClick?.invoke()
+                            selected = entry.id
+                        }
+                    }
+                    item { WearAction("搜索", Icons.Rounded.Search) { navigator.navigate(SearchPageDestination) } }
+                    item { WearAction("账号管理", Icons.Rounded.AccountCircle) { navigator.navigate(AccountManagePageDestination) } }
+                    item { WearAction("设置", Icons.Rounded.Settings) { navigator.navigate(SettingsPageDestination) } }
+                }
+            } else {
+                BackHandler { selected = null }
+                holder.SaveableStateProvider(active.id) {
+                    if (active.id == "home") HomePage(homeViewModel, !hideExplore) { selected = "explore" }
+                    else active.content()
+                }
+            }
+            return@ProvideNavigator
+        }
         NavigationWrapper(
             currentPosition = pagerState.currentPage,
             onChangePosition = { coroutineScope.launch { pagerState.scrollToPage(it) } },
@@ -343,7 +385,7 @@ fun MainPage(
             }
         }
     }
-    BackHandler(enabled = pagerState.currentPage != 0) {
+    BackHandler(enabled = !LocalWear.current && pagerState.currentPage != 0) {
         coroutineScope.launch {
             pagerState.scrollToPage(0)
         }

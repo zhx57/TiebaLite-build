@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.huanchengfly.tieba.post.arch.GlobalEvent
 import com.huanchengfly.tieba.post.arch.onGlobalEvent
+import com.huanchengfly.tieba.post.ui.wear.watchPadding
 
 @Composable
 fun MyLazyColumn(
@@ -40,7 +41,7 @@ fun MyLazyColumn(
     LazyColumn(
         modifier = modifier,
         state = state,
-        contentPadding = contentPadding,
+        contentPadding = watchPadding(contentPadding),
         reverseLayout = reverseLayout,
         verticalArrangement = verticalArrangement,
         horizontalAlignment = horizontalAlignment,
@@ -72,7 +73,7 @@ fun MyLazyVerticalGrid(
         columns = columns,
         modifier = modifier,
         state = state,
-        contentPadding = contentPadding,
+        contentPadding = watchPadding(contentPadding),
         reverseLayout = reverseLayout,
         verticalArrangement = verticalArrangement,
         horizontalArrangement = horizontalArrangement,

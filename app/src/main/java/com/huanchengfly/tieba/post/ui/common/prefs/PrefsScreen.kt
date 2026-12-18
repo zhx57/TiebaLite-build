@@ -38,6 +38,14 @@ fun PrefsScreen(
 
     // Now the dataStore can be accessed by calling LocalPrefsDataStore.current from any child Pref
     CompositionLocalProvider(LocalPrefsDataStore provides dataStore) {
+        if (com.huanchengfly.tieba.post.ui.wear.LocalWear.current) {
+            com.huanchengfly.tieba.post.ui.wear.WearList(modifier) {
+                items(prefsScope.prefsItems.size) { index ->
+                    prefsScope.getPrefsItem(index)()
+                }
+            }
+            return@CompositionLocalProvider
+        }
         Container {
             Column {
                 Spacer(modifier = Modifier.height(12.dp))

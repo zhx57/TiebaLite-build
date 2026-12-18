@@ -57,6 +57,9 @@ import com.huanchengfly.tieba.post.ui.page.destinations.AppThemePageDestination
 import com.huanchengfly.tieba.post.ui.page.destinations.FollowListPageDestination
 import com.huanchengfly.tieba.post.ui.page.destinations.HistoryPageDestination
 import com.huanchengfly.tieba.post.ui.page.destinations.SettingsPageDestination
+import com.huanchengfly.tieba.post.ui.wear.*
+import com.huanchengfly.tieba.post.ui.page.destinations.LoginPageDestination
+import androidx.compose.material.icons.rounded.*
 import com.huanchengfly.tieba.post.ui.page.destinations.ThreadStorePageDestination
 import com.huanchengfly.tieba.post.ui.page.destinations.UserProfilePageDestination
 import com.huanchengfly.tieba.post.ui.page.destinations.WebViewPageDestination
@@ -271,6 +274,32 @@ fun UserPage(
         Text(text = stringResource(id = R.string.message_dialog_follow_system_night))
     }
 
+    if (LocalWear.current) {
+        val user = account
+        WearList {
+            if (user == null) {
+                item { WearAction(if (isLoading) "载入账号…" else "登录", Icons.Rounded.Person) {
+                    navigator.navigate(LoginPageDestination)
+                } }
+            } else {
+                item { WearAction(user.nameShow ?: user.name, Icons.Rounded.AccountCircle,
+                    "${user.postNum ?: "0"} 帖 · ${user.fansNum ?: "0"} 粉丝") {
+                    navigator.navigate(UserProfilePageDestination(user.uid.toLong()))
+                } }
+                item { WearAction("我的关注", Icons.Rounded.People) { navigator.navigate(FollowListPageDestination()) } }
+                item { WearAction("收藏", Icons.Rounded.Bookmark) { navigator.navigate(ThreadStorePageDestination) } }
+                item { WearAction("服务中心", Icons.Rounded.Help) {
+                    navigator.navigate(WebViewPageDestination(initialUrl = "https://tieba.baidu.com/mo/q/hybrid-main-service/uegServiceCenter"))
+                } }
+            }
+            item { WearAction("浏览历史", Icons.Rounded.History) { navigator.navigate(HistoryPageDestination) } }
+            item { WearAction("主题", Icons.Rounded.Palette) { navigator.navigate(AppThemePageDestination) } }
+            item { WearAction("设置", Icons.Rounded.Settings) { navigator.navigate(SettingsPageDestination) } }
+            item { WearAction("关于", Icons.Rounded.Info) { navigator.navigate(AboutPageDestination) } }
+            item { WearAction("刷新", Icons.Rounded.Refresh) { viewModel.send(UserUiIntent.Refresh) } }
+        }
+        return
+    }
     Scaffold(
         backgroundColor = Color.Transparent,
         modifier = Modifier

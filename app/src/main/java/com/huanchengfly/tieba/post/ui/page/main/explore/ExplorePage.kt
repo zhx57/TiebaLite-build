@@ -116,7 +116,7 @@ fun ExplorePage() {
 
     val loggedIn = remember(account) { account != null }
 
-    val pages = remember {
+    val pages = remember(loggedIn) {
         listOfNotNull(
             if (loggedIn) ExplorePageItem(
                 "concern",
@@ -136,6 +136,15 @@ fun ExplorePage() {
         ).toImmutableList()
     }
     val pagerState = rememberPagerState(initialPage = if (account != null) 1 else 0) { pages.size }
+    if (com.huanchengfly.tieba.post.ui.wear.LocalWear.current) {
+        val titles = pages.map { when (it.id) {
+            "concern" -> "关注"
+            "personalized" -> "推荐"
+            else -> "热门"
+        } }
+        com.huanchengfly.tieba.post.ui.wear.WearSections(titles, pagerState.currentPage) { pages[it].content() }
+        return
+    }
     val coroutineScope = rememberCoroutineScope()
 
     onGlobalEvent<GlobalEvent.Refresh>(

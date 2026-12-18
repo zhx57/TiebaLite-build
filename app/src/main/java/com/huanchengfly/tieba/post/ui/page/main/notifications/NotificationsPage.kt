@@ -137,6 +137,12 @@ fun NotificationsPage(
 ) {
     val navigator = LocalNavigator.current
     RedirectLegacyChatTab(initialTab, navigator)
+    if (com.huanchengfly.tieba.post.ui.wear.LocalWear.current) {
+        com.huanchengfly.tieba.post.ui.wear.WearSections(listOf("回复我的", "提到我的"), initialTab.coerceIn(0, 1)) {
+            NotificationsListPage(type = if (it == 0) NotificationsType.ReplyMe else NotificationsType.AtMe)
+        }
+        return
+    }
     val pages = listOf<Pair<String, (@Composable () -> Unit)>>(
         stringResource(id = R.string.title_reply_me) to @Composable {
             NotificationsListPage(type = NotificationsType.ReplyMe)

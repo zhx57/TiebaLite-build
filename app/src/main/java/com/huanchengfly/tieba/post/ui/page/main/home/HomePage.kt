@@ -83,6 +83,9 @@ import com.huanchengfly.tieba.post.ui.page.LocalNavigator
 import com.huanchengfly.tieba.post.ui.page.destinations.ForumPageDestination
 import com.huanchengfly.tieba.post.ui.page.destinations.LoginPageDestination
 import com.huanchengfly.tieba.post.ui.page.destinations.SearchPageDestination
+import com.huanchengfly.tieba.post.ui.wear.*
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.CheckCircle
 import com.huanchengfly.tieba.post.ui.widgets.compose.ActionItem
 import com.huanchengfly.tieba.post.ui.widgets.compose.Avatar
 import com.huanchengfly.tieba.post.ui.widgets.compose.Button
@@ -499,6 +502,49 @@ fun HomePage(
         }
     }
 
+    if (LocalWear.current) {
+        WearList {
+            item { WearAction("搜索贴吧", Icons.Rounded.Search) { navigator.navigate(SearchPageDestination) } }
+            if (!isLoggedIn) {
+                item { WearAction("登录账号") { navigator.navigate(LoginPageDestination) } }
+                if (canOpenExplore) item { WearAction("去发现", onClick = onOpenExplore) }
+            } else {
+                item { WearAction("一键签到", Icons.Rounded.CheckCircle) { TiebaUtil.startSign(context) } }
+                if (showHistoryForum) {
+                    item {
+                        WearAction("最近浏览", detail = if (expandHistoryForum) "收起" else "展开") {
+                            viewModel.send(HomeUiIntent.ToggleHistory(expandHistoryForum))
+                        }
+                    }
+                    if (expandHistoryForum) items(historyForums.size) { index ->
+                        val forum = historyForums[index]
+                        WearAction(forum.title) { navigator.navigate(ForumPageDestination(forum.data)) }
+                    }
+                }
+                if (hasTopForum) item { WearSection("置顶") }
+                val all = topForums + forums
+                items(all.size) { index ->
+                    val forum = all[index]
+                    if (index == topForums.size) WearSection("关注的吧")
+                    ForumItem(
+                        forum, true,
+                        onClick = { navigator.navigate(ForumPageDestination(it.forumName)) },
+                        onUnfollow = { unfollowForum = it; confirmUnfollowDialog.show() },
+                        onAddTopForum = { viewModel.send(HomeUiIntent.TopForums.Add(it)) },
+                        onDeleteTopForum = { viewModel.send(HomeUiIntent.TopForums.Delete(it.forumId)) },
+                        isTopForum = index < topForums.size,
+                    )
+                }
+                item {
+                    WearAction(if (isLoading) "加载中…" else "刷新", Icons.Rounded.Refresh,
+                        if (isError) "加载失败，点击重试" else if (all.isEmpty()) "暂无关注" else null) {
+                        if (!isLoading) viewModel.send(HomeUiIntent.Refresh)
+                    }
+                }
+            }
+        }
+        return
+    }
     MyScaffold(
         backgroundColor = Color.Transparent,
         topBar = {
