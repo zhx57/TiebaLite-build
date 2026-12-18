@@ -20,6 +20,7 @@ import androidx.compose.material.LinearProgressIndicator
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import com.huanchengfly.tieba.post.ui.wear.*
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -146,6 +147,26 @@ private fun ForumDetailContent(
 ) {
     val intro = remember(forumInfo) {
         forumInfo.get { content.plainText }
+    }
+    if (LocalWear.current) {
+        val forum = forumInfo.get()
+        val managers = memberInfo?.managers.orEmpty()
+        val signedIn = LocalAccount.current != null
+        WearList(modifier) {
+            item { WearSection("${forum.forum_name}吧") }
+            item { androidx.wear.compose.material3.Text("${forum.member_count} 关注 · ${forum.thread_count} 帖") }
+            item { androidx.wear.compose.material3.Text(listOf(forum.slogan, intro).filter { it.isNotBlank() }.joinToString("\n")) }
+            if (signedIn && memberInfo != null) {
+                item { WearSection("Lv.${memberInfo.user_level} ${memberInfo.level_name}") }
+                item { androidx.wear.compose.material3.Text("经验 ${memberInfo.cur_score} / ${memberInfo.levelup_score}") }
+            }
+            item { WearSection(if (managers.isEmpty()) "暂无吧主信息" else "吧主") }
+            items(managers.size) { index ->
+                val manager = managers[index]
+                WearAction(manager.show_name.ifBlank { manager.name }) { onOpenUser(manager.id) }
+            }
+        }
+        return
     }
     Column(
         modifier = modifier

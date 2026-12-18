@@ -20,6 +20,17 @@ import androidx.compose.ui.unit.dp
 import com.huanchengfly.tieba.post.arch.GlobalEvent
 import com.huanchengfly.tieba.post.arch.onGlobalEvent
 import com.huanchengfly.tieba.post.ui.wear.watchPadding
+import com.huanchengfly.tieba.post.ui.wear.LocalWear
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.rotary.onRotaryScrollEvent
+import kotlinx.coroutines.launch
 
 @Composable
 fun MyLazyColumn(
@@ -38,10 +49,38 @@ fun MyLazyColumn(
         state.animateScrollToItem(0)
     }
 
+    if (LocalWear.current) {
+        val focus = remember { FocusRequester() }
+        val scope = rememberCoroutineScope()
+        androidx.wear.compose.material3.ScreenScaffold(
+            modifier = modifier,
+            scrollState = state,
+            contentPadding = watchPadding(contentPadding),
+        ) { padding ->
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().onRotaryScrollEvent { event ->
+                    if (userScrollEnabled) scope.launch {
+                        state.scrollBy(event.verticalScrollPixels * if (reverseLayout) -1f else 1f)
+                    }
+                    userScrollEnabled
+                }.focusRequester(focus).focusable(),
+                state = state,
+                contentPadding = padding,
+                reverseLayout = reverseLayout,
+                verticalArrangement = verticalArrangement,
+                horizontalAlignment = horizontalAlignment,
+                flingBehavior = flingBehavior,
+                userScrollEnabled = userScrollEnabled,
+                content = content,
+            )
+            LaunchedEffect(focus) { focus.requestFocus() }
+        }
+        return
+    }
     LazyColumn(
         modifier = modifier,
         state = state,
-        contentPadding = watchPadding(contentPadding),
+        contentPadding = contentPadding,
         reverseLayout = reverseLayout,
         verticalArrangement = verticalArrangement,
         horizontalAlignment = horizontalAlignment,
