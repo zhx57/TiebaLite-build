@@ -18,6 +18,7 @@ import com.huanchengfly.tieba.post.ui.common.PbContentRender
 import com.huanchengfly.tieba.post.ui.common.MemeContentRender
 import com.huanchengfly.tieba.post.ui.common.PicContentRender
 import com.huanchengfly.tieba.post.ui.common.TextContentRender.Companion.appendText
+import com.huanchengfly.tieba.post.ui.common.TextContentRender
 import com.huanchengfly.tieba.post.ui.common.VideoContentRender
 import com.huanchengfly.tieba.post.ui.common.VoiceContentRender
 import com.huanchengfly.tieba.post.ui.common.theme.utils.ThemeUtils
@@ -227,6 +228,11 @@ val List<PbContent>.renders: ImmutableList<PbContentRender>
         val renders = mutableListOf<PbContentRender>()
 
         forEach {
+            val sticker = if (it.type != 20) it.toSticker() else null
+            if (sticker != null) {
+                renders.add(sticker)
+                return@forEach
+            }
             when (it.type) {
                 0, 9, 27, 35, 40 -> {
                     renders.appendText(it.text)
@@ -263,8 +269,7 @@ val List<PbContent>.renders: ImmutableList<PbContentRender>
                 }
 
                 3 -> {
-                    val width = it.bsize.split(",")[0].toInt()
-                    val height = it.bsize.split(",")[1].toInt()
+                    val (width, height) = it.mediaDimensions()
                     renders.add(
                         PicContentRender(
                             picUrl = it.picUrl,
@@ -300,8 +305,7 @@ val List<PbContent>.renders: ImmutableList<PbContentRender>
 
                 5 -> {
                     if (it.src.isNotBlank()) {
-                        val width = it.bsize.split(",")[0].toInt()
-                        val height = it.bsize.split(",")[1].toInt()
+                        val (width, height) = it.mediaDimensions()
                         renders.add(
                             VideoContentRender(
                                 videoUrl = it.link,
@@ -335,7 +339,8 @@ val List<PbContent>.renders: ImmutableList<PbContentRender>
                 }
 
                 10 -> {
-                    renders.add(VoiceContentRender(it.voiceMD5, it.duringTime))
+                    if (it.voiceMD5.isBlank()) renders.appendText("[语音暂不可用]")
+                    else renders.add(VoiceContentRender(it.voiceMD5.trim(), it.duringTime))
                 }
 
                 20 -> {
@@ -347,17 +352,28 @@ val List<PbContent>.renders: ImmutableList<PbContentRender>
         return renders.toImmutableList()
     }
 
-internal fun PbContent.toType20Render(): PbContentRender {
-    memeInfo?.let { meme ->
-        val url = meme.picUrl.ifBlank { meme.thumbnail }.ifBlank { src }
-        if (meme.picId != 0L && url.isNotBlank()) {
-            return MemeContentRender(meme.picId.toULong().toString(), url, meme.width, meme.height)
-        }
-    }
+private fun PbContent.mediaDimensions(): Pair<Int, Int> {
     val dimensions = bsize.split(',')
-    val width = dimensions.getOrNull(0)?.trim()?.toIntOrNull()?.takeIf { it > 0 } ?: 0
-    val height = dimensions.getOrNull(1)?.trim()?.toIntOrNull()?.takeIf { it > 0 } ?: 0
-    val imageUrl = src.ifBlank { originSrc }
+    return (dimensions.getOrNull(0)?.trim()?.toIntOrNull()?.takeIf { it > 0 } ?: width) to
+        (dimensions.getOrNull(1)?.trim()?.toIntOrNull()?.takeIf { it > 0 } ?: height)
+}
+
+private fun PbContent.mediaUrl() = dynamic_.ifBlank { src }.ifBlank { originSrc }
+    .ifBlank { bigCdnSrc }.ifBlank { bigSrc }.ifBlank { cdnSrc }.ifBlank { cdnSrcActive }
+
+private fun PbContent.toSticker(): MemeContentRender? {
+    val meme = memeInfo ?: return null
+    val url = meme.picUrl.ifBlank { meme.thumbnail }.ifBlank { mediaUrl() }.trim()
+    if (url.isEmpty()) return null
+    return MemeContentRender(meme.picId.toULong().toString(),
+        if (url.startsWith("//")) "https:$url" else url, meme.width, meme.height)
+}
+
+internal fun PbContent.toType20Render(): PbContentRender {
+    toSticker()?.let { return it }
+    val (width, height) = mediaDimensions()
+    val imageUrl = mediaUrl()
+    if (imageUrl.isBlank()) return TextContentRender("[贴纸暂不可用]")
     return PicContentRender(
         picUrl = imageUrl,
         originUrl = originSrc.ifBlank { imageUrl },
@@ -430,14 +446,17 @@ val Post.subPostContents: ImmutableList<AnnotatedString>
 
 val Post.subPosts: ImmutableList<SubPostItemData>
     get() = sub_post_list?.sub_post_list?.map {
+        val renders = it.content.renders
+        val hasMedia = renders.any { render -> render !is TextContentRender }
         SubPostItemData(
             it.wrapImmutable(),
-            it.getContentText(origin_thread_info?.author?.id)
+            it.getContentText(origin_thread_info?.author?.id, if (hasMedia) emptyList() else renders),
+            mediaContent = if (hasMedia) renders else persistentListOf(),
         )
     }?.toImmutableList() ?: persistentListOf()
 
 @OptIn(ExperimentalTextApi::class)
-fun SubPostList.getContentText(threadAuthorId: Long? = null): AnnotatedString {
+fun SubPostList.getContentText(threadAuthorId: Long? = null, parts: List<PbContentRender> = content.renders): AnnotatedString {
     val context = App.INSTANCE
     val accentColor = Color(ThemeUtils.getColorByAttr(context, R.attr.colorNewPrimary))
 
@@ -464,7 +483,5 @@ fun SubPostList.getContentText(threadAuthorId: Long? = null): AnnotatedString {
         }
     }
 
-    val contentStrings = content.renders.map { it.toAnnotationString() }
-
-    return userNameString + contentStrings.reduce { acc, annotatedString -> acc + annotatedString }
+    return parts.fold(userNameString) { result, part -> result + part.toAnnotationString() }
 }

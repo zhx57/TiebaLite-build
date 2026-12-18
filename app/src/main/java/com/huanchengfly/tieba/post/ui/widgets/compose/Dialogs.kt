@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -379,6 +380,9 @@ fun Dialog(
     content: @Composable (DialogScope.() -> Unit),
 ) {
     val windowWidthSizeClass = LocalWindowSizeClass.current.widthSizeClass
+    val configuration = LocalConfiguration.current
+    val compact = configuration.screenWidthDp < 360 || configuration.screenHeightDp < 480
+    val inset = if (compact) 8.dp else 16.dp
     BaseDialog(
         modifier = modifier,
         dialogState = dialogState,
@@ -402,12 +406,12 @@ fun Dialog(
                         0.6f
                     }
                 )
-                .padding(16.dp)
+                .padding(inset)
                 .background(
                     color = ExtendedTheme.colors.windowBackground,
                     shape = RoundedCornerShape(24.dp)
                 )
-                .padding(vertical = 24.dp),
+                .padding(vertical = if (compact) 12.dp else 24.dp),
         ) {
             val (titleRef, contentRef, buttonsRef) = createRefs()
             Column(
@@ -439,8 +443,8 @@ fun Dialog(
             Column(
                 modifier = Modifier
                     .constrainAs(contentRef) {
-                        top.linkTo(titleRef.bottom, margin = 16.dp, goneMargin = 0.dp)
-                        bottom.linkTo(buttonsRef.top, margin = 16.dp, goneMargin = 0.dp)
+                        top.linkTo(titleRef.bottom, margin = inset, goneMargin = 0.dp)
+                        bottom.linkTo(buttonsRef.top, margin = inset, goneMargin = 0.dp)
                         start.linkTo(parent.start)
                         end.linkTo(parent.end)
                         height = Dimension.preferredWrapContent
@@ -456,7 +460,7 @@ fun Dialog(
                         bottom.linkTo(parent.bottom)
                         width = Dimension.fillToConstraints
                     }
-                    .padding(horizontal = 24.dp),
+                    .padding(horizontal = if (compact) 12.dp else 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 buttons()

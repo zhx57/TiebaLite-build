@@ -229,6 +229,15 @@ fun ChatComposer(
             .navigationBarsPadding()
             .then(if (showEmoticonPanel) Modifier else Modifier.imePadding())
     ) {
+        if (robotCommandName != null && onCancelRobotCommand != null) {
+            Text(
+                "机器人命令 · $robotCommandName  ×",
+                modifier = Modifier.fillMaxWidth().clickable { onCancelRobotCommand() }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                color = ExtendedTheme.colors.primary,
+                maxLines = 1,
+            )
+        }
         if (quote != null) {
             ReplyCard(quote, Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp), onCancelQuote)
         }

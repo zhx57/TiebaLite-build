@@ -48,8 +48,10 @@ import com.huanchengfly.tieba.post.utils.rememberChatImagePicker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
 
 /** 基础表情插入输入框，云表情由聊天页通过图片消息发送。 */
 @Composable
@@ -134,14 +136,16 @@ private fun EmoticonPickerContent(
     } else null
 
     Column(modifier = modifier) {
-        Row(modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.SpaceEvenly) {
             val categories = when {
                 chatMode -> listOf("基础", "云收藏", "云 DIY")
                 onReplyMemeClick != null -> listOf("基础", "云收藏", "云 DIY", "表情包")
                 else -> listOf("基础")
             }
             categories.forEachIndexed { index, title ->
-                TextButton(onClick = { category = index }, modifier = Modifier.weight(1f)) {
+                TextButton(onClick = { category = index }, modifier = Modifier.height(40.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text(title, color = if (category == index) ExtendedTheme.colors.primary else ExtendedTheme.colors.text)
                 }
             }
@@ -194,8 +198,8 @@ private fun EmoticonPickerContent(
                 Text("登录后可查看当前账号的云表情", color = ExtendedTheme.colors.textSecondary,
                     modifier = Modifier.padding(12.dp))
             } else {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                    Text(
+                Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                    if (chatMode && onCloudMemeClick == null) Text(
                         text = when {
                             !chatMode -> "点击表情插入正文"
                             onCloudMemeClick != null -> "点击表情发送；上传收藏使用下方按钮"
@@ -205,7 +209,8 @@ private fun EmoticonPickerContent(
                         fontSize = 12.sp,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).height(40.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
                     if (pickUpload != null && category == 1) {
                         TextButton(
                             onClick = {
@@ -232,7 +237,7 @@ private fun EmoticonPickerContent(
                     Text(
                         text = if (state.lists != null) "未更新，保留上次内容。$error" else error,
                         color = ExtendedTheme.colors.textSecondary,
-                        fontSize = 12.sp,
+                        fontSize = 12.sp, maxLines = if (state.lists != null) 1 else 3,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                     )
                 }
@@ -253,7 +258,7 @@ private fun EmoticonPickerContent(
                         columns = GridCells.Adaptive(72.dp),
                         modifier = Modifier.fillMaxWidth().weight(1f),
                     ) {
-                        items(memes.orEmpty(), key = { it.id }) { meme ->
+                        items(memes.orEmpty().distinctBy { it.id }, key = { it.id }) { meme ->
                             NetworkImage(
                                 imageUri = meme.displayUrl,
                                 contentDescription = "云表情 ${meme.id}",
@@ -335,7 +340,7 @@ private fun ReplyMemePackageList(
                     Text("返回", color = ExtendedTheme.colors.primary)
                 }
                 Text(
-                    current?.name?.takeIf { it.isNotBlank() } ?: "表情包",
+                    current?.name?.takeIf { it.isNotBlank() } ?: "表情包", maxLines = 1,
                     color = ExtendedTheme.colors.text,
                     modifier = Modifier.weight(1f),
                 )
@@ -347,7 +352,7 @@ private fun ReplyMemePackageList(
                     columns = GridCells.Adaptive(72.dp),
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 ) {
-                    items(current.memes, key = { it.id }) { meme ->
+                    items(current.memes.distinctBy { it.id }, key = { it.id }) { meme ->
                         NetworkImage(
                             imageUri = meme.displayUrl,
                             contentDescription = "表情包贴纸 ${meme.id}",

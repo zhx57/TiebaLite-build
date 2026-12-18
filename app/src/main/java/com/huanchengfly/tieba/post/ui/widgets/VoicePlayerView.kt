@@ -156,7 +156,6 @@ class VoicePlayerView @JvmOverloads constructor(
             timer!!.cancel()
             timer = null
         }
-        timer = Timer()
         player = Player(this)
     }
 
@@ -211,7 +210,7 @@ class VoicePlayerView @JvmOverloads constructor(
             timer!!.cancel()
             timer = null
         }
-        timer = Timer()
+        setText(calculateTime(duration / 1000))
     }
 
     fun startPlay() {
@@ -271,6 +270,13 @@ class VoicePlayerView @JvmOverloads constructor(
         } catch (e: IllegalStateException) {
             Log.e(TAG, "set dataSource error", e)
         }
+    }
+
+    fun detachPlayer() {
+        if (Player.CURRENT === this) reset()
+        timer?.cancel()
+        timer = null
+        player = null
     }
 
     fun release() {
@@ -333,6 +339,8 @@ class VoicePlayerView @JvmOverloads constructor(
             play()
             setState(STATE_PLAYING)
             setText(calculateTime(duration / 1000))
+            timer?.cancel()
+            timer = Timer()
             timer!!.schedule(object : TimerTask() {
                 override fun run() {
                     if (!completed) {
@@ -341,8 +349,10 @@ class VoicePlayerView @JvmOverloads constructor(
                         }
                     }
                 }
-            }, 0, 50)
+            }, 0, 500)
         } else if (playbackState == androidx.media3.common.Player.STATE_ENDED) {
+            timer?.cancel()
+            setText(calculateTime(duration / 1000))
             setState(STATE_PAUSING)
             completed = true
         }
@@ -354,6 +364,7 @@ class VoicePlayerView @JvmOverloads constructor(
      * 失败后把 completed 置 true，再次点击会走 startPlay 重新请求。
      */
     override fun onPlayerError(error: PlaybackException) {
+        timer?.cancel()
         Log.e(TAG, "onPlayerError: ${error.errorCode}", error)
         hasPrepared = false
         completed = true
@@ -423,6 +434,7 @@ class VoicePlayerView @JvmOverloads constructor(
                     CURRENT!!
                 )
                 CURRENT = null
+                Manager.notifyPlaying(null)
             }
         }
 

@@ -26,6 +26,17 @@ import retrofit2.Retrofit
 import java.security.MessageDigest
 
 class CloudMemeContractTest {
+    @Test
+    fun stickerAndVoiceSurviveMixedReplyWithMissingImageMetadata() {
+        val sticker = PbContent(type = 3, bsize = "broken", cdnSrc = "//example.com/face",
+            memeInfo = MemeInfo(width = 64, height = 32))
+        val voice = PbContent(type = 10, voiceMD5 = " abc ", duringTime = 3500)
+        val parts = listOf(sticker, voice).renders
+        assertEquals("https://example.com/face", (parts.first() as MemeContentRender).imageUrl)
+        assertEquals(com.huanchengfly.tieba.post.ui.common.VoiceContentRender("abc", 3500), parts.last())
+        assertEquals("[贴纸暂不可用]", listOf(PbContent(type = 20)).renders.single().toString())
+    }
+
     private val pic = """{"pic_id":"123","pic_url":"https://example.com/full.gif","thumbnail":"https://example.com/thumb.gif"}"""
     private fun response(collected: String = "[]", diy: String = "[]") =
         """{"error_code":"0","data":{"pic_ids":$collected,"diy_pic_ids":$diy}}"""

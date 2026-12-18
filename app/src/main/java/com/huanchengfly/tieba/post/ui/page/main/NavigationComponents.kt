@@ -52,6 +52,7 @@ import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastForEachIndexed
@@ -397,6 +398,8 @@ fun BottomNavigation(
 ) {
     Column(modifier = Modifier.navigationBarsPadding()) {
         BottomNavigationDivider(themeColors)
+        val config = LocalConfiguration.current
+        val narrow = config.screenWidthDp < navigationItems.size * 64 * config.fontScale
         BottomNavigation(
             backgroundColor = themeColors.bottomBar,
             elevation = 0.dp,
@@ -417,7 +420,7 @@ fun BottomNavigation(
                             if (index == currentPosition) themeColors.primary.copy(alpha = 0.14f) else Color.Transparent,
                             label = "bottom-indicator",
                         )
-                        Box(Modifier.size(48.dp, 28.dp).background(pill.value, CircleShape),
+                        Box(Modifier.size(if (narrow) 36.dp else 48.dp, 28.dp).background(pill.value, CircleShape),
                             contentAlignment = Alignment.Center) {
                             Icon(
                                 painter = rememberAnimatedVectorPainter(
@@ -452,7 +455,7 @@ fun BottomNavigation(
                     },
                     selectedContentColor = themeColors.primary,
                     unselectedContentColor = themeColors.unselected,
-                    alwaysShowLabel = true
+                    alwaysShowLabel = !narrow
                 )
             }
         }

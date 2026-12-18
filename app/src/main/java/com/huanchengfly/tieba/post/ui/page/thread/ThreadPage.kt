@@ -2243,6 +2243,7 @@ fun PostCard(
                                     SubPostItem(
                                         subPostList = item.subPost,
                                         subPostContent = item.subPostContent,
+                                        mediaContent = item.mediaContent,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 12.dp),
@@ -2285,6 +2286,7 @@ fun PostCard(
 private fun SubPostItem(
     subPostList: ImmutableHolder<SubPostList>,
     subPostContent: AnnotatedString,
+    mediaContent: ImmutableList<PbContentRender>,
     modifier: Modifier = Modifier,
     onReplyClick: ((SubPostList) -> Unit)?,
     onOpenSubPosts: (Long) -> Unit,
@@ -2340,9 +2342,9 @@ private fun SubPostItem(
         }
     ) {
         ProvideTextStyle(value = MaterialTheme.typography.body2.copy(color = ExtendedTheme.colors.text)) {
+            Column(modifier) {
             PbContentText(
                 text = subPostContent,
-                modifier = modifier,
                 fontSize = 13.sp,
                 emoticonSize = 0.9f,
                 overflow = TextOverflow.Ellipsis,
@@ -2356,6 +2358,8 @@ private fun SubPostItem(
                     ),
                 )
             )
+            mediaContent.forEach { it.Render() }
+            }
         }
     }
 }

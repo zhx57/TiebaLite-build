@@ -35,7 +35,10 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredHeightIn
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.TextButton
+import com.huanchengfly.tieba.post.ui.widgets.compose.NetworkImage
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyRow
@@ -137,7 +140,6 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
 import java.util.UUID
-import kotlin.math.max
 
 data class ReplyArgs(
     val forumId: Long,
@@ -449,13 +451,9 @@ internal fun ReplyPageContent(
             }
     }
 
-    val panelHeight by remember {
-        derivedStateOf {
-            max(
-                if (curKeyboardType != NONE) imeVisibleHeightPx.pxToDpFloat() else 0f,
-                150f
-            ).dp
-        }
+    val previews = remember(hash) { mutableMapOf<String, String>() }
+    val previewUrls = remember(curText) {
+        replyMemeMarker.findAll(curText).mapNotNull { previews[it.value] }.toList()
     }
 
     val textMeasurer = rememberTextMeasurer()
@@ -499,7 +497,7 @@ internal fun ReplyPageContent(
             .consumeWindowInsets(WindowInsets.ime)
     }
 
-    Column(
+    BoxWithConstraints(
         modifier = parentModifier
 //            .onFirstVisible() {
 //                if (editTextView != null) {
@@ -532,11 +530,19 @@ internal fun ReplyPageContent(
                 } else {
                     0.dp
                 }
-            }),
-        verticalArrangement = Arrangement.Bottom
+            })
     ) {
+        val compact = maxWidth < 360.dp || maxHeight < 560.dp
+        var expanded by remember(compact, curKeyboardType) { mutableStateOf(compact) }
+        val largePanel = expanded && curKeyboardType == EMOJI
+        val panelLimit = (maxHeight - if (largePanel) 96.dp else 144.dp).coerceAtLeast(0.dp)
+        val panelHeight = if (largePanel) panelLimit else
+            with(density) { imeVisibleHeightPx.toDp() }.coerceIn(240.dp, 380.dp).coerceAtMost(panelLimit)
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.Bottom) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        if (!largePanel) {
         Row(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = if (compact) 4.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -576,6 +582,7 @@ internal fun ReplyPageContent(
             )
             VerticalDivider(modifier = Modifier.padding(horizontal = 16.dp))
         }
+        }
         Box(
             modifier = Modifier
                 .wrapContentHeight()
@@ -585,8 +592,8 @@ internal fun ReplyPageContent(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp)
-                    .requiredHeightIn(min = minResult, max = maxResult)
+                    .padding(horizontal = 12.dp, vertical = if (compact || largePanel) 4.dp else 16.dp)
+                    .heightIn(min = if (compact || largePanel) 32.dp else minResult, max = maxResult.coerceAtLeast(32.dp))
                     .verticalScroll(textFieldScrollState)
             ) {
                 AndroidView(
@@ -642,6 +649,15 @@ internal fun ReplyPageContent(
 //                placeholder = { Text(text = stringResource(id = R.string.tip_reply)) },
 //            )
         }
+        if (previewUrls.isNotEmpty()) {
+            LazyRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                itemsIndexed(previewUrls) { _, url ->
+                    NetworkImage(imageUri = url, contentDescription = "已插入的贴纸",
+                        contentScale = ContentScale.Fit, skipNetworkCheck = true,
+                        modifier = Modifier.size(48.dp).padding(2.dp))
+                }
+            }
+        }
         if (totalAttachmentCount > 0) {
             ReplyAttachmentStrip(
                 imageUris = selectedImageList,
@@ -653,9 +669,11 @@ internal fun ReplyPageContent(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
+        }
         Row(
-            modifier = Modifier.padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp)
+            modifier = Modifier.padding(horizontal = if (compact) 8.dp else 16.dp).height(48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 12.dp)
         ) {
             IconButton(
                 onClick = { switchToPanel(EMOJI) },
@@ -703,6 +721,11 @@ internal fun ReplyPageContent(
 //                    modifier = Modifier.size(24.dp)
 //                )
 //            }
+            if (curKeyboardType == EMOJI) {
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) "收起" else "展开", maxLines = 1)
+                }
+            }
             Spacer(modifier = Modifier.weight(1f))
             if (isReplying) {
                 CircularProgressIndicator(
@@ -775,7 +798,10 @@ internal fun ReplyPageContent(
                             onCloudMemeClick = if (supportsNativeMeme) { meme ->
                                 val marker = meme.toReplyMarkerOrNull()
                                 if (marker == null) context.toastShort("此贴纸缺少发送信息，请刷新后重试")
-                                else insertToken(marker)
+                                else {
+                                    previews[marker] = meme.displayUrl
+                                    insertToken(marker)
+                                }
                             } else null,
                         )
                     }
@@ -812,6 +838,7 @@ internal fun ReplyPageContent(
                     .fillMaxWidth()
                     .height(panelHeight)
             )
+        }
         }
     }
 

@@ -202,7 +202,7 @@ internal data class MemeContentRender(
             photoViewData = null,
             modifier = Modifier.size(128.dp),
             contentScale = ContentScale.Fit,
-            memePicId = picId,
+            memePicId = picId.takeUnless { it == "0" },
         )
     }
 

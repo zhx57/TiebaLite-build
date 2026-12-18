@@ -234,7 +234,8 @@ fun ChatRoomPage(
         mentions = mentions.filter {
             Regex("@${Regex.escape(it.name)}(?=\\s|$)").containsMatchIn(value.text)
         }
-        if (mentions.none { it.baiduUk == robotTargetUk }) {
+        val target = mentions.firstOrNull { it.baiduUk == robotTargetUk }
+        if (target == null || !matchesRobotCommand(value.text, target.name, robotCommandName)) {
             robotSkill = null
             robotTargetUk = null
             robotCommandName = ""
@@ -243,7 +244,9 @@ fun ChatRoomPage(
     fun insertMention(user: ChatMention, command: String = "") {
         val token = "@${user.name} "
         val addition = token + command
-        val start = if (input.selection.collapsed && input.selection.start > 0 &&
+        val start = if (command.isNotBlank() && input.selection.collapsed &&
+            input.text.take(input.selection.start).endsWith(token)
+        ) input.selection.start - token.length else if (input.selection.collapsed && input.selection.start > 0 &&
             input.text[input.selection.start - 1] == '@'
         ) input.selection.start - 1 else input.selection.min
         val end = input.selection.max
@@ -355,10 +358,12 @@ fun ChatRoomPage(
                 picker = null
             },
             onCommand = { robot, type, name, alias ->
-                insertMention(robot.user, alias.ifBlank { name } + " ")
+                val command = alias.ifBlank { name }.trim()
+                quote = null
+                insertMention(robot.user, "$command ")
                 robotSkill = type
                 robotTargetUk = robot.user.baiduUk
-                robotCommandName = name
+                robotCommandName = command
                 picker = null
             },
         )
@@ -492,6 +497,9 @@ fun ChatRoomPage(
                                 val author = if (message.isSelf) account?.nameShow.orEmpty().ifBlank { account?.name.orEmpty() }
                                     else message.senderName
                                 quote = replyPreview(author, excerpt)
+                                robotSkill = null
+                                robotTargetUk = null
+                                robotCommandName = ""
                                 showEmoticonPanel = false
                             },
                             previousTime = older?.msgTime,
@@ -582,16 +590,19 @@ private fun ChatRecipientPicker(
     onMention: (ChatMention) -> Unit,
     onCommand: (ChatRobot, Int, String, String) -> Unit,
 ) {
-    var query by remember { mutableStateOf("") }
+    var selectedUk by remember { mutableStateOf<String?>(null) }
+    val selected = robots.firstOrNull { it.user.baiduUk == selectedUk }
+    val showSkills = robotMode || selected != null
+    var query by remember(selectedUk) { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (robotMode) "机器人命令" else "选择艾特对象") },
+        title = { Text(selected?.user?.name ?: if (robotMode) "机器人命令" else "选择艾特对象", maxLines = 1) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text(if (robotMode) "搜索机器人或技能" else "搜索昵称") },
+                    placeholder = { Text(if (showSkills) "搜索机器人或技能" else "搜索昵称", maxLines = 1) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -606,18 +617,23 @@ private fun ChatRecipientPicker(
                     TextButton(onClick = onReload) { Text("重试") }
                 }
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
-                    if (robotMode) {
+                    if (showSkills) {
+                        if (selected != null) {
+                            item {
+                                TextButton(onClick = { onMention(selected.user) }) { Text("仅艾特，不执行命令") }
+                            }
+                        }
                         if (robots.isEmpty() && !loading && error == null) {
                             item { Text("该群未提供机器人技能") }
                         }
-                        robots.forEach { robot ->
-                            val skills = robot.skills.filter {
+                        robots.filter { selected == null || it == selected }.forEach { robot ->
+                            val skills = robot.skills.filter { it.name.isNotBlank() || it.alias.isNotBlank() }.filter {
                                 robot.user.name.contains(query, true) || it.name.contains(query, true) ||
                                     it.alias.contains(query, true)
                             }
                             if (skills.isNotEmpty()) {
-                                item { Text(robot.user.name, style = MaterialTheme.typography.subtitle2) }
-                                items(skills, key = { "${robot.user.baiduUk}_${it.type}" }) { skill ->
+                                if (selected == null) item { Text(robot.user.name, style = MaterialTheme.typography.subtitle2) }
+                                items(skills) { skill ->
                                     Column(
                                         Modifier.fillMaxWidth().clickable {
                                             onCommand(robot, skill.type, skill.name, skill.alias)
@@ -636,18 +652,26 @@ private fun ChatRecipientPicker(
                         if (users.isEmpty()) item { Text("未找到对象，请先加载相关聊天记录") }
                         items(users, key = { it.baiduUk }) { user ->
                             Text(
-                                "@${user.name}",
-                                Modifier.fillMaxWidth().clickable { onMention(user) }
+                                "@${user.name}" + if (robots.any { it.user.baiduUk == user.baiduUk && it.skills.isNotEmpty() }) "  ·  机器人命令 ›" else "",
+                                Modifier.fillMaxWidth().clickable {
+                                    val bot = robots.firstOrNull { it.user.baiduUk == user.baiduUk && it.skills.isNotEmpty() }
+                                    if (bot == null) onMention(user) else selectedUk = bot.user.baiduUk
+                                }
                                     .padding(vertical = 12.dp),
                             )
                         }
                     }
                 }
-                if (!robotMode) {
-                    Text("候选来自已加载消息和群机器人", style = MaterialTheme.typography.caption)
-                }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+        confirmButton = {
+            TextButton(onClick = { if (selected != null) selectedUk = null else onDismiss() }) {
+                Text(if (selected != null) "返回" else "关闭")
+            }
+        },
     )
 }
+
+internal fun matchesRobotCommand(text: String, name: String, command: String): Boolean =
+    command.isNotBlank() && Regex("@${Regex.escape(name)}\\s+${Regex.escape(command)}(?=\\s|$)")
+        .containsMatchIn(text)
