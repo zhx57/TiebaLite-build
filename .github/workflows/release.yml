@@ -91,7 +91,7 @@ jobs:
             ${{ runner.os }}-android-
 
       - name: Run unit tests and build release
-        run: ./gradlew :app:assembleDebug :app:testReleaseUnitTest :app:assembleRelease --no-build-cache --parallel
+        run: ./gradlew :app:testReleaseUnitTest :app:assembleRelease --no-build-cache --parallel
 
       - name: Upload test reports and generated schema
         if: always()
